@@ -10,6 +10,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
 import android.content.Intent;
+import android.text.Layout;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -24,6 +25,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowLooper;
 
 import java.util.ArrayList;
@@ -167,6 +169,73 @@ public class OverlayCustomizationTest {
                 "Voice input", "Attach current screen"}) {
             assertEquals(control, View.VISIBLE, find(root, control).getVisibility());
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void longModelLabelYieldsSpaceToTheOverlayTitle() {
+        hide(Prefs.OVERLAY_SHOW_VOICE);
+        View root = overlay(Prefs.OVERLAY_STYLE_CLASSIC);
+        TextView title = textView(root, UiKit.APP_TITLE);
+        TextView status = textView(root, "Ready");
+        TextView chip = startsWith(root, AiSelections.FALLBACK.shortLabel());
+        chip.setText(AiSelection.of(Prefs.PROVIDER_OPENAI_COMPATIBLE, "gpt-6.2-sol-fast", null)
+                .shortLabel() + "  ▾");
+
+        layoutOverlay(root, 411);
+
+        assertEquals("title lines", 1, title.getLineCount());
+        assertTrue(title.getWidth() >= Layout.getDesiredWidth(title.getText(), title.getPaint()));
+        assertEquals(1, status.getLineCount());
+        assertEquals(0, status.getLayout().getEllipsisCount(0));
+        assertTrue(chip.getWidth() >= UiKit.dp(context, 62));
+        assertTrue(chip.getWidth() < UiKit.dp(context, 158));
+        assertEquals(UiKit.dp(context, 32), chip.getHeight());
+        assertTrue(chip.getLayout().getEllipsisCount(0) > 0);
+        int iconSize = UiKit.dp(context, OverlayStyle.CLASSIC.iconDp);
+        for (String description : new String[]{"Recent chats", "New chat", "More options", "Close Orbit"}) {
+            View button = find(root, description);
+            assertNotNull(description, button);
+            assertEquals(description, iconSize, button.getWidth());
+            assertEquals(description, iconSize, button.getHeight());
+        }
+
+        layoutOverlay(root, 520);
+        assertEquals(UiKit.dp(context, 158), chip.getWidth());
+
+        chip.setText("Terra · Extra High  ▾");
+        layoutOverlay(root, 520);
+        int labelWidth = (int) Math.ceil(Layout.getDesiredWidth(chip.getText(), chip.getPaint()));
+        assertEquals(labelWidth + chip.getPaddingLeft() + chip.getPaddingRight(), chip.getWidth());
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void longModelLabelLeavesRoomForTheLeloTitle() {
+        Prefs.get(context).edit().putBoolean(Prefs.LELO_MODE, true).commit();
+        View root = overlay(Prefs.OVERLAY_STYLE_CLASSIC);
+        TextView title = textView(root, UiKit.LELO_TITLE);
+        TextView status = textView(root, "Ready");
+        TextView chip = startsWith(root, AiSelections.FALLBACK.shortLabel());
+        chip.setText("provider/a-long-model-name · OpenRouter  ▾");
+        status.setText("Now using a model with a long name");
+
+        layoutOverlay(root, 411);
+
+        assertEquals(1, title.getLineCount());
+        assertTrue(title.getWidth() >= Layout.getDesiredWidth(title.getText(), title.getPaint()));
+        assertEquals(1, status.getLineCount());
+        assertTrue(status.getLayout().getEllipsisCount(0) > 0);
+        assertTrue(chip.getWidth() >= UiKit.dp(context, 62));
+        assertTrue(chip.getWidth() < UiKit.dp(context, 158));
+    }
+
+    private void layoutOverlay(View root, int widthDp) {
+        int width = UiKit.dp(context, widthDp);
+        int height = UiKit.dp(context, 891);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, width, height);
     }
 
     // ---- The preview ----

@@ -31,6 +31,7 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.Layout;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -635,15 +636,12 @@ public class OrbitSession extends VoiceInteractionSession {
         sheet.addView(handleZone, handleLp);
         installHandleTouchDelegate(sheet, handleZone);
 
-        LinearLayout top = new LinearLayout(c);
-        top.setGravity(Gravity.CENTER_VERTICAL);
         View mark = UiKit.orbitMark(c, style.markDp);
         int markBox = style.markDp + (style.cute ? 10 : 4);
         if (style.cute) mark = CutieTouches.dressMark(c, mark, UiKit.dp(c, style.markDp + 4));
         LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(
                 UiKit.dp(c, markBox), UiKit.dp(c, markBox));
         markLp.rightMargin = UiKit.dp(c, 8);
-        top.addView(mark, markLp);
 
         LinearLayout topText = new LinearLayout(c);
         topText.setOrientation(LinearLayout.VERTICAL);
@@ -653,6 +651,7 @@ public class OrbitSession extends VoiceInteractionSession {
         // Same shared title source the full app uses, so Lelo mode renames both surfaces
         // together. The personal Lelo note deliberately stays out of the overlay.
         TextView title = UiKit.text(c, UiKit.appTitle(c), style.titleSp, UiKit.TEXT, true);
+        title.setSingleLine(true);
         titleRow.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -673,8 +672,6 @@ public class OrbitSession extends VoiceInteractionSession {
         modeChip.setGravity(Gravity.CENTER);
         modeChip.setSingleLine(true);
         modeChip.setMinWidth(UiKit.dp(c, 62));
-        // "Terra · Extra High" is the longest label; past this width it ends in an ellipsis rather
-        // than pushing the overlay's title aside.
         modeChip.setMaxWidth(UiKit.dp(c, 158));
         modeChip.setEllipsize(TextUtils.TruncateAt.END);
         modeChip.setPadding(UiKit.dp(c, 10), 0, UiKit.dp(c, 10), 0);
@@ -688,14 +685,46 @@ public class OrbitSession extends VoiceInteractionSession {
         topText.addView(titleRow);
         topText.addView(statusRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        top.addView(topText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
+        TextView chip = modeChip;
         LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(c, 32));
         modeLp.setMargins(0, 0, UiKit.dp(c, 8), 0);
-        top.addView(modeChip, modeLp);
-        if (controls.model) installModeChipTouchTarget(top, modeChip);
-        else modeChip.setVisibility(View.GONE);
+        LinearLayout top = new LinearLayout(c) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(widthSpec, heightSpec);
+                int titleWidth = (int) Math.ceil(Layout.getDesiredWidth(title.getText(), title.getPaint()))
+                        + title.getCompoundPaddingLeft() + title.getCompoundPaddingRight();
+                if (topText.getMeasuredWidth() >= titleWidth) return;
+
+                // The weighted title column gets the remainder. Reserve its title width by
+                // shrinking the chip after accounting for every visible control and margin.
+                int available = getMeasuredWidth() - getPaddingLeft() - getPaddingRight();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (child.getVisibility() == View.GONE) continue;
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
+                    available -= lp.leftMargin + lp.rightMargin;
+                    if (child != topText && child != chip) available -= child.getMeasuredWidth();
+                }
+                int chipWidth = chip.getVisibility() == View.GONE ? 0
+                        : Math.max(chip.getMinWidth(), available - titleWidth);
+                int shortfall = titleWidth + chipWidth - available;
+                if (shortfall > 0) {
+                    // Preserve the minimum sizes even if the window is narrower than their sum.
+                    widthSpec = MeasureSpec.makeMeasureSpec(getMeasuredWidth() + shortfall, MeasureSpec.EXACTLY);
+                }
+                modeLp.width = chipWidth;
+                super.onMeasure(widthSpec, heightSpec);
+                modeLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            }
+        };
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(mark, markLp);
+        top.addView(topText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        top.addView(chip, modeLp);
+        if (controls.model) installModeChipTouchTarget(top, chip);
+        else chip.setVisibility(View.GONE);
 
         // Header slots come from OverlayControls: whatever is not shown in place waits in one More
         // menu, which only exists while it has something in it.
@@ -1963,8 +1992,7 @@ public class OrbitSession extends VoiceInteractionSession {
 
     /** Keeps the compact 32dp visual while forwarding a full 44dp vertical touch target to it. */
     private void installModeChipTouchTarget(View parent, View chip) {
-        if (parent == null || chip == null) return;
-        parent.post(() -> {
+        chip.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             Rect bounds = new Rect();
             chip.getHitRect(bounds);
             int extra = Math.max(0, UiKit.dp(getContext(), 44) - bounds.height());
