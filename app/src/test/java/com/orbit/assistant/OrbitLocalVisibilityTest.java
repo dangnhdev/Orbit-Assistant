@@ -158,7 +158,7 @@ public final class OrbitLocalVisibilityTest {
     /** The component is a separate package, never a second copy of Orbit's own. */
     @Test public void theComponentIsItsOwnPackage() {
         assertNotEquals(context.getPackageName(), OrbitLocalComponent.PACKAGE);
-        assertTrue(OrbitLocalComponent.PACKAGE.startsWith(context.getPackageName() + "."));
+        assertEquals("com.orbit.assistant.local", OrbitLocalComponent.PACKAGE);
     }
 
     /** And still has no launcher icon: Orbit Local is a component, not a second app. */

@@ -3,6 +3,7 @@ package com.orbit.assistant;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -43,13 +44,19 @@ public final class DistributionBoundaryTest {
 
     // ---- the GitHub edition is unchanged -----------------------------------------------------------
 
-    @Test public void theGitHubBuildIdentifiesItselfAsGitHub() {
+    @Test public void theDebugForkIdentifiesAsGitHubWithoutSelfUpdates() {
         assertEquals("github", OrbitEdition.ID);
         assertEquals(OrbitDistribution.Channel.GITHUB, OrbitDistribution.current());
         assertFalse(OrbitDistribution.isPlay());
-        assertTrue(OrbitDistribution.selfUpdates());
+        assertFalse(OrbitDistribution.selfUpdates());
         assertTrue(OrbitDistribution.installsOrbitLocalComponent());
         assertEquals("GitHub", OrbitDistribution.label());
+    }
+
+    @Test public void theDebugUpdaterRefusesUpstreamChecks() {
+        Context context = RuntimeEnvironment.getApplication();
+        Exception refused = assertThrows(Exception.class, () -> OrbitUpdater.checkNow(context));
+        assertEquals(OrbitDistribution.FORK_UPDATE_MESSAGE, refused.getMessage());
     }
 
     @Test public void theGitHubEditionKeepsItsUpdaterEndpoints() {
@@ -92,13 +99,16 @@ public final class DistributionBoundaryTest {
 
     // ---- one application, one identity -----------------------------------------------------------
 
-    @Test public void thePackageIsComOrbitAssistantInEveryEdition() {
-        assertEquals("com.orbit.assistant", RuntimeEnvironment.getApplication().getPackageName());
+    @Test public void theDebugForkHasItsOwnPackageAndLabel() {
+        Context context = RuntimeEnvironment.getApplication();
+        assertEquals("com.orbit.assistant.fork", context.getPackageName());
+        assertEquals("Orbit Fork", context.getString(R.string.app_name));
         String gradle = read("app/build.gradle");
         assertEquals("exactly one applicationId, shared by every build type",
                 1, count(gradle, "applicationId "));
         assertTrue(gradle.contains("applicationId 'com.orbit.assistant'"));
-        assertFalse("no build type may fork the package", gradle.contains("applicationIdSuffix"));
+        assertEquals(1, count(gradle, "applicationIdSuffix"));
+        assertTrue(gradle.contains("debug {\n            applicationIdSuffix \".fork\""));
         assertFalse(gradle.contains("versionNameSuffix"));
         assertFalse("no second application through flavors", gradle.contains("productFlavors"));
     }

@@ -55,9 +55,15 @@ public final class OrbitDistribution {
         return current() == Channel.PLAY;
     }
 
+    static final String FORK_UPDATE_MESSAGE = "Install a new Orbit Fork APK to update this build.";
+
+    static String updateRefusal() {
+        return isPlay() ? PLAY_REFUSAL : FORK_UPDATE_MESSAGE;
+    }
+
     /** Whether Orbit may check GitHub for, download, and install its own updates. */
     public static boolean selfUpdates() {
-        return selfUpdates(current());
+        return PACKAGE_NAME.equals(BuildConfig.APPLICATION_ID) && selfUpdates(current());
     }
 
     /** Whether Orbit may download the Orbit Local component APK and hand it to Android. */

@@ -55,6 +55,11 @@ public final class UpdateActivity extends Activity {
             showPlayState();
             return;
         }
+        if (!OrbitDistribution.selfUpdates()) {
+            status.setText(OrbitDistribution.FORK_UPDATE_MESSAGE);
+            action.setVisibility(View.GONE);
+            return;
+        }
         availableRelease = OrbitUpdater.loadCachedAvailable(this);
         if (availableRelease != null) showAvailableState(availableRelease, false);
         else showIdleState();
@@ -135,7 +140,7 @@ public final class UpdateActivity extends Activity {
         LinearLayout nameRow = new LinearLayout(this);
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
-        nameRow.addView(UiKit.text(this, "Orbit Assistant", 18, UiKit.TEXT, true));
+        nameRow.addView(UiKit.text(this, getString(R.string.app_name), 18, UiKit.TEXT, true));
         if (OrbitVersion.installedIsBeta()) {
             TextView pill = betaPill("BETA BUILD");
             LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
@@ -186,7 +191,7 @@ public final class UpdateActivity extends Activity {
         // The update channel and Orbit's own update notifications belong to the GitHub updater. In
         // the Play edition Google Play owns both: its testing tracks are the Beta channel, and it
         // notifies about updates itself. Showing either here would be a control that does nothing.
-        if (!OrbitDistribution.isPlay()) addGitHubUpdateControls(card);
+        if (OrbitDistribution.selfUpdates()) addGitHubUpdateControls(card);
         page.addView(card);
 
         TextView roadmapSection = UiKit.text(this, "ROADMAP", 12, UiKit.MUTED, true);
@@ -231,7 +236,7 @@ public final class UpdateActivity extends Activity {
         LinearLayout.LayoutParams privacyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         privacyLp.setMargins(UiKit.dp(this, 3), UiKit.dp(this, 15), UiKit.dp(this, 3), 0);
-        page.addView(privacy, privacyLp);
+        if (OrbitDistribution.isPlay() || OrbitDistribution.selfUpdates()) page.addView(privacy, privacyLp);
         UiKit.applyTypography(page);
         return scroll;
     }

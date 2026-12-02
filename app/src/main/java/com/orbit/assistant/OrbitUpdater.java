@@ -418,7 +418,7 @@ public final class OrbitUpdater {
                                                DownloadCallback callback) {
         if (!OrbitDistribution.selfUpdates()) {
             DownloadHandle refused = new DownloadHandle();
-            callback.onError(OrbitDistribution.PLAY_REFUSAL, false);
+            callback.onError(OrbitDistribution.updateRefusal(), false);
             return refused;
         }
         Context app = context.getApplicationContext();
@@ -828,7 +828,7 @@ public final class OrbitUpdater {
      */
     private static void requireSelfUpdates() throws UpdateException {
         if (!OrbitDistribution.selfUpdates()) {
-            throw new UpdateException(OrbitDistribution.PLAY_REFUSAL);
+            throw new UpdateException(OrbitDistribution.updateRefusal());
         }
     }
 

@@ -341,7 +341,8 @@ public final class LeloEasterEggTest {
 
     /** It is a title and a line of text. It does not rename Orbit. */
     @Test public void orbitsIdentityIsUnchanged() {
-        assertEquals("com.orbit.assistant", BuildConfig.APPLICATION_ID);
+        assertEquals("com.orbit.assistant.fork", BuildConfig.APPLICATION_ID);
+        assertEquals("Orbit Fork", context.getString(R.string.app_name));
         String strings = ComponentUninstallTest.readRepositoryFile(
                 "app/src/main/res/values/strings.xml");
         assertTrue("the app name is still Orbit's",
