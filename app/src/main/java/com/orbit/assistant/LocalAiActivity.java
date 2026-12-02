@@ -583,7 +583,7 @@ public final class LocalAiActivity extends Activity {
     }
 
     static String unavailableMessage() {
-        return OrbitDistribution.isPlay() ? PLAY_UNAVAILABLE : OrbitDistribution.FORK_LOCAL_UNAVAILABLE;
+        return OrbitDistribution.isPlay() ? PLAY_UNAVAILABLE : OrbitDistribution.LOCAL_UNAVAILABLE;
     }
 
     private String componentDetails(OrbitLocalComponent.State state) {

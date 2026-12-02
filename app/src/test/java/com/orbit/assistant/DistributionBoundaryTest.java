@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
@@ -34,11 +35,8 @@ import java.util.stream.Stream;
 /**
  * The GitHub / Google Play distribution boundary, seen from the GitHub edition.
  *
- * <p>This suite runs as testDebugUnitTest, which is the GitHub edition, so it proves two things:
- * that the GitHub edition still has everything its updater and Orbit Local installer need, and that
- * the Play edition's sources and build configuration contain none of it. The Play edition's own
- * runtime behaviour is proved by the Play*Test classes in src/testPlay, run by testPlayUnitTest
- * against the real Play variant and its real merged manifest.
+ * <p>This suite checks the GitHub debug build and its policy relative to the GitHub release and
+ * Play builds. The Play tests in src/testPlay exercise the real Play variant and merged manifest.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
@@ -46,28 +44,38 @@ public final class DistributionBoundaryTest {
 
     @Implements(value = OrbitDistribution.class, isInAndroidSdk = false)
     public static final class ReleaseOrbitLocal {
-        @Implementation protected static boolean installsOrbitLocalComponent() { return true; }
-        @Implementation protected static boolean supportsOrbitLocal() { return true; }
+        @Implementation protected static boolean supportsOrbitLocal() {
+            return OrbitDistribution.isGitHubRelease(OrbitDistribution.current(), false);
+        }
     }
 
     // ---- the GitHub edition is unchanged -----------------------------------------------------------
 
-    @Test public void theDebugForkDisallowsSelfUpdatesAndOrbitLocal() {
+    @Test public void theDebugBuildDisallowsSelfUpdatesAndOrbitLocal() {
         assertEquals("github", OrbitEdition.ID);
         assertEquals(OrbitDistribution.Channel.GITHUB, OrbitDistribution.current());
         assertFalse(OrbitDistribution.isPlay());
         assertFalse(OrbitDistribution.selfUpdates());
         assertFalse(OrbitDistribution.installsOrbitLocalComponent());
         assertFalse(OrbitDistribution.supportsOrbitLocal());
-        assertEquals(OrbitDistribution.FORK_LOCAL_UNAVAILABLE,
-                OrbitLocalClient.unavailableReason(RuntimeEnvironment.getApplication()));
         assertEquals("GitHub", OrbitDistribution.label());
     }
 
     @Test public void theDebugUpdaterRefusesUpstreamChecks() {
         Context context = RuntimeEnvironment.getApplication();
         Exception refused = assertThrows(Exception.class, () -> OrbitUpdater.checkNow(context));
-        assertEquals(OrbitDistribution.FORK_UPDATE_MESSAGE, refused.getMessage());
+        assertEquals("Updates for this build are installed manually.", refused.getMessage());
+    }
+
+    @Test public void aboutAndUpdatesShowsManualUpdatesOnDebug() {
+        TestWorkManager.ensureInitialized(RuntimeEnvironment.getApplication());
+        try (var controller = Robolectric.buildActivity(UpdateActivity.class).setup()) {
+            String text = UpdateChannelUiTest.allText(controller.get().getWindow().getDecorView());
+            assertTrue(text.contains("Updates for this build are installed manually."));
+            assertFalse(text.contains("Check for updates"));
+            assertFalse(text.contains("Update channel"));
+            assertFalse(text.contains("Update notifications"));
+        }
     }
 
     @Test public void theGitHubEditionKeepsItsUpdaterEndpoints() {
@@ -110,16 +118,16 @@ public final class DistributionBoundaryTest {
 
     // ---- one application, one identity -----------------------------------------------------------
 
-    @Test public void theDebugForkHasItsOwnPackageAndLabel() {
+    @Test public void theDebugBuildUsesTheOrbitPackageAndLabel() {
         Context context = RuntimeEnvironment.getApplication();
-        assertEquals("com.orbit.assistant.fork", context.getPackageName());
-        assertEquals("Orbit Fork", context.getString(R.string.app_name));
+        assertEquals("com.orbit.assistant", context.getPackageName());
+        assertEquals("Orbit Assistant", context.getApplicationInfo()
+                .loadLabel(context.getPackageManager()).toString());
         String gradle = read("app/build.gradle");
         assertEquals("exactly one applicationId, shared by every build type",
                 1, count(gradle, "applicationId "));
         assertTrue(gradle.contains("applicationId 'com.orbit.assistant'"));
-        assertEquals(1, count(gradle, "applicationIdSuffix"));
-        assertTrue(gradle.contains("debug {\n            applicationIdSuffix \".fork\""));
+        assertFalse(gradle.contains("applicationIdSuffix"));
         assertFalse(gradle.contains("versionNameSuffix"));
         assertFalse("no second application through flavors", gradle.contains("productFlavors"));
     }
@@ -171,25 +179,28 @@ public final class DistributionBoundaryTest {
         assertEquals(OrbitDistribution.Channel.PLAY, OrbitDistribution.parse("GitHub"));
     }
 
-    @Test public void playAllowsNoSelfUpdateNoComponentInstallAndNoProPreview() {
+    @Test public void onlyGitHubReleaseQualifiesForReleaseKeyFeatures() {
+        OrbitDistribution.Channel github = OrbitDistribution.Channel.GITHUB;
         OrbitDistribution.Channel play = OrbitDistribution.Channel.PLAY;
-        assertFalse(OrbitDistribution.selfUpdates(play));
-        assertFalse(OrbitDistribution.installsOrbitLocalComponent(play));
+        assertTrue(OrbitDistribution.isGitHubRelease(github, false));
+        assertFalse(OrbitDistribution.isGitHubRelease(github, true));
+        assertFalse(OrbitDistribution.isGitHubRelease(play, false));
+        assertFalse(OrbitDistribution.isGitHubRelease(play, true));
+    }
+
+    @Test public void proPreviewAndLocationTriggersAreGitHubOnly() {
+        OrbitDistribution.Channel play = OrbitDistribution.Channel.PLAY;
         assertFalse(OrbitDistribution.allowsProPreview(play));
         assertFalse(OrbitDistribution.supportsLocationTriggers(play));
         assertEquals("Google Play", OrbitDistribution.label(play));
 
         OrbitDistribution.Channel github = OrbitDistribution.Channel.GITHUB;
-        assertTrue(OrbitDistribution.selfUpdates(github));
-        assertTrue(OrbitDistribution.installsOrbitLocalComponent(github));
         assertTrue(OrbitDistribution.allowsProPreview(github));
         assertTrue(OrbitDistribution.supportsLocationTriggers(github));
     }
 
     /** Orbit Local serves only the GitHub-signed edition. */
     @Test public void orbitLocalIsUsableOnlyByTheGitHubEdition() {
-        assertTrue(OrbitDistribution.supportsOrbitLocal(OrbitDistribution.Channel.GITHUB));
-        assertFalse(OrbitDistribution.supportsOrbitLocal(OrbitDistribution.Channel.PLAY));
         String component = withoutComments(
                 read("app/src/main/java/com/orbit/assistant/OrbitLocalComponent.java"));
         int usable = component.indexOf("public static boolean isUsable(Context context) {");

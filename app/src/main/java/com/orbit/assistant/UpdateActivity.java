@@ -56,7 +56,7 @@ public final class UpdateActivity extends Activity {
             return;
         }
         if (!OrbitDistribution.selfUpdates()) {
-            status.setText(OrbitDistribution.FORK_UPDATE_MESSAGE);
+            status.setText(OrbitDistribution.MANUAL_UPDATES_MESSAGE);
             action.setVisibility(View.GONE);
             return;
         }
@@ -68,7 +68,7 @@ public final class UpdateActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         UiPresence.enter(this);
-        if (!OrbitDistribution.isPlay() && waitingForInstallPermission && readyApk != null
+        if (OrbitDistribution.selfUpdates() && waitingForInstallPermission && readyApk != null
                 && readyRelease != null &&
                 OrbitUpdater.canRequestPackageInstalls(this)) {
             waitingForInstallPermission = false;

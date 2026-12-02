@@ -92,7 +92,7 @@ public final class OrbitLocalInstaller {
     public static void downloadAsync(Context context, Callback callback) {
         if (!OrbitDistribution.installsOrbitLocalComponent()) {
             callback.onError(OrbitDistribution.isPlay()
-                    ? OrbitDistribution.PLAY_REFUSAL : OrbitDistribution.FORK_LOCAL_UNAVAILABLE);
+                    ? OrbitDistribution.PLAY_REFUSAL : OrbitDistribution.LOCAL_UNAVAILABLE);
             return;
         }
         Context app = context.getApplicationContext();
@@ -320,7 +320,7 @@ public final class OrbitLocalInstaller {
     public static void launchInstaller(Activity activity, File apk) throws Exception {
         if (!OrbitDistribution.installsOrbitLocalComponent()) {
             throw new InstallException(OrbitDistribution.isPlay()
-                    ? OrbitDistribution.PLAY_REFUSAL : OrbitDistribution.FORK_LOCAL_UNAVAILABLE);
+                    ? OrbitDistribution.PLAY_REFUSAL : OrbitDistribution.LOCAL_UNAVAILABLE);
         }
         InstallStage stage = InstallStage.APK_MISSING;
         try {

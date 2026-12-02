@@ -133,7 +133,7 @@ public final class AiProvidersTest {
 
         error.set(null);
         AiProviders.byId(Prefs.PROVIDER_LOCAL).send(context, request, callback);
-        assertEquals(OrbitDistribution.FORK_LOCAL_UNAVAILABLE, error.get());
+        assertEquals("Orbit Local is unavailable in this build.", error.get());
 
         error.set(null);
         AiProviders.byId(Prefs.PROVIDER_RELAY).send(context, request, callback);

@@ -171,6 +171,14 @@ public final class OrbitLocalVisibilityTest {
 
     // ---- what visibility does and does not decide ---------------------------------------------------
 
+    @Test public void debugReportsOrbitLocalAsUnavailableEvenWithTheComponentInstalled() {
+        installFakeComponent();
+
+        assertFalse(OrbitLocalComponent.isUsable(context));
+        assertEquals("Orbit Local is unavailable in this build.",
+                OrbitLocalClient.unavailableReason(context));
+    }
+
     /**
      * Visibility is not trust, asserted through the real package manager.
      *

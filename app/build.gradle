@@ -77,10 +77,6 @@ android {
     }
 
     buildTypes {
-        debug {
-            applicationIdSuffix ".fork"
-            resValue "string", "app_name", "Orbit Fork"
-        }
         release {
             if (orbitReleaseSigningReady) {
                 signingConfig signingConfigs.release

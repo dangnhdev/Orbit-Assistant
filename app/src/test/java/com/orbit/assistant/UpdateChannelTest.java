@@ -29,10 +29,11 @@ import org.robolectric.annotation.Implements;
 @Config(sdk = {29, 35}, shadows = UpdateChannelTest.ReleaseUpdates.class)
 public final class UpdateChannelTest {
 
-    // Exercise release channel behavior while the debug APK's updater is separately tested off.
     @Implements(value = OrbitDistribution.class, isInAndroidSdk = false)
     public static final class ReleaseUpdates {
-        @Implementation protected static boolean selfUpdates() { return true; }
+        @Implementation protected static boolean selfUpdates() {
+            return OrbitDistribution.isGitHubRelease(OrbitDistribution.current(), false);
+        }
     }
 
     private Context context;

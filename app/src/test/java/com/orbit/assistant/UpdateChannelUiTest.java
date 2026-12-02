@@ -56,6 +56,8 @@ public final class UpdateChannelUiTest {
     @Test public void aboutAndUpdatesShowsTheChannelAndItsCurrentValue() {
         Activity activity = open();
         String text = allText(activity.getWindow().getDecorView());
+        assertTrue(text.contains("Check for updates"));
+        assertFalse(text.contains("Updates for this build are installed manually."));
         assertTrue("the row must be discoverable", text.contains("Update channel"));
         assertTrue("the selected value must be visible", text.contains("Stable"));
         assertTrue("Update notifications stays its own separate preference",
@@ -233,13 +235,14 @@ public final class UpdateChannelUiTest {
         }
     }
 
-    private static String allText(View root) {
+    static String allText(View root) {
         StringBuilder out = new StringBuilder();
         appendText(root, out);
         return out.toString();
     }
 
     private static void appendText(View view, StringBuilder out) {
+        if (view.getVisibility() != View.VISIBLE) return;
         if (view instanceof TextView) {
             CharSequence text = ((TextView) view).getText();
             if (text != null) out.append(text).append('\n');

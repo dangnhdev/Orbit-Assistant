@@ -55,22 +55,22 @@ public final class OrbitDistribution {
         return current() == Channel.PLAY;
     }
 
-    static final String FORK_UPDATE_MESSAGE = "Install a new Orbit Fork APK to update this build.";
+    static final String MANUAL_UPDATES_MESSAGE = "Updates for this build are installed manually.";
 
     static String updateRefusal() {
-        return isPlay() ? PLAY_REFUSAL : FORK_UPDATE_MESSAGE;
+        return isPlay() ? PLAY_REFUSAL : MANUAL_UPDATES_MESSAGE;
     }
 
     /** Whether Orbit may check GitHub for, download, and install its own updates. */
     public static boolean selfUpdates() {
-        return PACKAGE_NAME.equals(BuildConfig.APPLICATION_ID) && selfUpdates(current());
+        return isGitHubRelease(current(), BuildConfig.DEBUG);
     }
 
-    static final String FORK_LOCAL_UNAVAILABLE = "Orbit Local is unavailable in this Orbit Fork build.";
+    static final String LOCAL_UNAVAILABLE = "Orbit Local is unavailable in this build.";
 
     /** Whether Orbit may download the Orbit Local component APK and hand it to Android. */
     public static boolean installsOrbitLocalComponent() {
-        return PACKAGE_NAME.equals(BuildConfig.APPLICATION_ID) && installsOrbitLocalComponent(current());
+        return supportsOrbitLocal();
     }
 
     /**
@@ -78,11 +78,10 @@ public final class OrbitDistribution {
      *
      * <p>The component is GitHub-only and serves only an Orbit signed with the GitHub release key:
      * its bind permission is signature-level, and it checks Orbit's certificate on every call. The
-     * Play edition carries Google Play's signature instead. This also requires the release package
-     * name, which the component checks before serving a request.
+     * Play and debug builds use different signing keys.
      */
     public static boolean supportsOrbitLocal() {
-        return PACKAGE_NAME.equals(BuildConfig.APPLICATION_ID) && supportsOrbitLocal(current());
+        return isGitHubRelease(current(), BuildConfig.DEBUG);
     }
 
     /**
@@ -118,16 +117,8 @@ public final class OrbitDistribution {
         return "github".equals(id) ? Channel.GITHUB : Channel.PLAY;
     }
 
-    static boolean selfUpdates(Channel channel) {
-        return channel == Channel.GITHUB;
-    }
-
-    static boolean installsOrbitLocalComponent(Channel channel) {
-        return channel == Channel.GITHUB;
-    }
-
-    static boolean supportsOrbitLocal(Channel channel) {
-        return channel == Channel.GITHUB;
+    static boolean isGitHubRelease(Channel channel, boolean debug) {
+        return channel == Channel.GITHUB && !debug;
     }
 
     static boolean supportsLocationTriggers(Channel channel) {
