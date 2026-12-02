@@ -43,9 +43,9 @@ import java.util.stream.Stream;
 public final class DistributionBoundaryTest {
 
     @Implements(value = OrbitDistribution.class, isInAndroidSdk = false)
-    public static final class ReleaseOrbitLocal {
-        @Implementation protected static boolean supportsOrbitLocal() {
-            return OrbitDistribution.isGitHubRelease(OrbitDistribution.current(), false);
+    public static final class ReleaseBuild {
+        @Implementation protected static boolean isDebugBuild() {
+            return false;
         }
     }
 
@@ -59,6 +59,14 @@ public final class DistributionBoundaryTest {
         assertFalse(OrbitDistribution.installsOrbitLocalComponent());
         assertFalse(OrbitDistribution.supportsOrbitLocal());
         assertEquals("GitHub", OrbitDistribution.label());
+    }
+
+    @Config(shadows = ReleaseBuild.class)
+    @Test public void theGitHubReleaseAllowsSelfUpdatesAndOrbitLocal() {
+        assertEquals(OrbitDistribution.Channel.GITHUB, OrbitDistribution.current());
+        assertTrue("self-updates", OrbitDistribution.selfUpdates());
+        assertTrue("Orbit Local install", OrbitDistribution.installsOrbitLocalComponent());
+        assertTrue("Orbit Local support", OrbitDistribution.supportsOrbitLocal());
     }
 
     @Test public void theDebugUpdaterRefusesUpstreamChecks() {
@@ -197,17 +205,6 @@ public final class DistributionBoundaryTest {
         OrbitDistribution.Channel github = OrbitDistribution.Channel.GITHUB;
         assertTrue(OrbitDistribution.allowsProPreview(github));
         assertTrue(OrbitDistribution.supportsLocationTriggers(github));
-    }
-
-    /** Orbit Local serves only the GitHub-signed edition. */
-    @Test public void orbitLocalIsUsableOnlyByTheGitHubEdition() {
-        String component = withoutComments(
-                read("app/src/main/java/com/orbit/assistant/OrbitLocalComponent.java"));
-        int usable = component.indexOf("public static boolean isUsable(Context context) {");
-        assertTrue(usable > 0);
-        assertTrue("the edition is checked before the component's state is even read",
-                component.indexOf("OrbitDistribution.supportsOrbitLocal()", usable)
-                        < component.indexOf("state(context)", usable));
     }
 
     /**

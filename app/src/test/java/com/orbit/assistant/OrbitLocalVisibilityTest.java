@@ -18,6 +18,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowPackageManager;
 
 import java.io.IOException;
@@ -43,6 +45,13 @@ import java.nio.file.Paths;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = {29, 35})
 public final class OrbitLocalVisibilityTest {
+
+    @Implements(value = OrbitLocalComponent.class, isInAndroidSdk = false)
+    public static final class InstalledComponent {
+        @Implementation protected static OrbitLocalComponent.State state(Context context) {
+            return OrbitLocalComponent.State.INSTALLED;
+        }
+    }
 
     /** The permission the component declares at signature level, and Orbit must request. */
     private static final String BIND_PERMISSION = "com.orbit.assistant.permission.BIND_ORBIT_LOCAL";
@@ -171,12 +180,18 @@ public final class OrbitLocalVisibilityTest {
 
     // ---- what visibility does and does not decide ---------------------------------------------------
 
-    @Test public void debugReportsOrbitLocalAsUnavailableEvenWithTheComponentInstalled() {
-        installFakeComponent();
-
+    @Config(shadows = InstalledComponent.class)
+    @Test public void debugCannotUseATrustedInstalledComponent() {
+        assertEquals(OrbitLocalComponent.State.INSTALLED, OrbitLocalComponent.state(context));
         assertFalse(OrbitLocalComponent.isUsable(context));
         assertEquals("Orbit Local is unavailable in this build.",
                 OrbitLocalClient.unavailableReason(context));
+    }
+
+    @Config(shadows = {InstalledComponent.class, DistributionBoundaryTest.ReleaseBuild.class})
+    @Test public void theGitHubReleaseCanUseATrustedInstalledComponent() {
+        assertEquals(OrbitLocalComponent.State.INSTALLED, OrbitLocalComponent.state(context));
+        assertTrue(OrbitLocalComponent.isUsable(context));
     }
 
     /**
@@ -187,7 +202,7 @@ public final class OrbitLocalVisibilityTest {
      * installed package Orbit cannot verify reads as UNTRUSTED, never as INSTALLED, and
      * {@code isUsable} stays false.
      */
-    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
+    @Config(shadows = DistributionBoundaryTest.ReleaseBuild.class)
     @Test public void aVisiblePackageWithTheRightNameIsStillNotTrusted() {
         installFakeComponent();
 
@@ -202,7 +217,7 @@ public final class OrbitLocalVisibilityTest {
     }
 
     /** With nothing installed, the same query reports exactly that. */
-    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
+    @Config(shadows = DistributionBoundaryTest.ReleaseBuild.class)
     @Test public void anAbsentPackageReadsAsNotInstalled() {
         assertFalse(OrbitLocalComponent.isInstalled(context));
         assertEquals(OrbitLocalComponent.State.NOT_INSTALLED, OrbitLocalComponent.state(context));

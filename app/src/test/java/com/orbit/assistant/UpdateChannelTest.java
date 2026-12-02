@@ -14,8 +14,6 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
-import org.robolectric.annotation.Implementation;
-import org.robolectric.annotation.Implements;
 
 /**
  * The update channel preference, and the update state that belongs to it.
@@ -26,15 +24,8 @@ import org.robolectric.annotation.Implements;
  * restored from someone's backup.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {29, 35}, shadows = UpdateChannelTest.ReleaseUpdates.class)
+@Config(sdk = {29, 35}, shadows = DistributionBoundaryTest.ReleaseBuild.class)
 public final class UpdateChannelTest {
-
-    @Implements(value = OrbitDistribution.class, isInAndroidSdk = false)
-    public static final class ReleaseUpdates {
-        @Implementation protected static boolean selfUpdates() {
-            return OrbitDistribution.isGitHubRelease(OrbitDistribution.current(), false);
-        }
-    }
 
     private Context context;
 

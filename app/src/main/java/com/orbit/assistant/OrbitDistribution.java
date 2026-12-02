@@ -63,7 +63,7 @@ public final class OrbitDistribution {
 
     /** Whether Orbit may check GitHub for, download, and install its own updates. */
     public static boolean selfUpdates() {
-        return isGitHubRelease(current(), BuildConfig.DEBUG);
+        return isGitHubRelease(current(), isDebugBuild());
     }
 
     static final String LOCAL_UNAVAILABLE = "Orbit Local is unavailable in this build.";
@@ -81,7 +81,7 @@ public final class OrbitDistribution {
      * Play and debug builds use different signing keys.
      */
     public static boolean supportsOrbitLocal() {
-        return isGitHubRelease(current(), BuildConfig.DEBUG);
+        return isGitHubRelease(current(), isDebugBuild());
     }
 
     /**
@@ -115,6 +115,10 @@ public final class OrbitDistribution {
 
     static Channel parse(String id) {
         return "github".equals(id) ? Channel.GITHUB : Channel.PLAY;
+    }
+
+    static boolean isDebugBuild() {
+        return BuildConfig.DEBUG;
     }
 
     static boolean isGitHubRelease(Channel channel, boolean debug) {

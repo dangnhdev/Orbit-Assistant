@@ -124,7 +124,7 @@ public final class OnboardingConnectTest {
         assertFalse(text.contains("Use Orbit Local"));
     }
 
-    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
+    @Config(shadows = DistributionBoundaryTest.ReleaseBuild.class)
     @Test public void orbitLocalStatesWhatItCannotDoYet() {
         AiProvider local = AiProviders.byId(Prefs.PROVIDER_LOCAL);
         String missing = OnboardingActivity.missingCapabilitySentence(local.capabilities());
@@ -154,7 +154,7 @@ public final class OnboardingConnectTest {
         assertEquals("", OnboardingActivity.missingCapabilitySentence(everything));
     }
 
-    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
+    @Config(shadows = DistributionBoundaryTest.ReleaseBuild.class)
     @Test public void anUnreadyOrbitLocalOffersSetupRatherThanUse() {
         AiProvider local = AiProviders.byId(Prefs.PROVIDER_LOCAL);
         String text = connectText();

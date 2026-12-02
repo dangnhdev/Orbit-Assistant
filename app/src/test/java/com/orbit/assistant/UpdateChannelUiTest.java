@@ -34,7 +34,7 @@ import java.util.List;
  * acceptance of the same risk, not a repeat of a question already answered.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {29, 35}, shadows = UpdateChannelTest.ReleaseUpdates.class)
+@Config(sdk = {29, 35}, shadows = DistributionBoundaryTest.ReleaseBuild.class)
 public final class UpdateChannelUiTest {
 
     private Context context;
