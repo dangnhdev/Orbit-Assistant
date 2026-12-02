@@ -659,14 +659,15 @@ public class OrbitSession extends VoiceInteractionSession {
         LinearLayout statusRow = new LinearLayout(c);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        stateText = UiKit.text(c, readyState(), 11, UiKit.MUTED, false);
-        stateText.setSingleLine(true);
-        stateText.setEllipsize(TextUtils.TruncateAt.END);
-        stateText.setPadding(0, UiKit.dp(c, 1), UiKit.dp(c, 8), 0);
+        TextView status = UiKit.text(c, readyState(), 11, UiKit.MUTED, false);
+        stateText = status;
+        status.setSingleLine(true);
+        status.setEllipsize(TextUtils.TruncateAt.END);
+        status.setPadding(0, UiKit.dp(c, 1), UiKit.dp(c, 8), 0);
         // Inert unless this chat keeps context, in which case it lists what is kept.
-        stateText.setOnClickListener(v -> showKeptMenu());
-        stateText.setClickable(readyState().endsWith(" kept"));
-        statusRow.addView(stateText, new LinearLayout.LayoutParams(
+        status.setOnClickListener(v -> showKeptMenu());
+        status.setClickable(readyState().endsWith(" kept"));
+        statusRow.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         modeChip = UiKit.text(c, "", 10.5f, UiKit.accent(c), true);
@@ -694,13 +695,19 @@ public class OrbitSession extends VoiceInteractionSession {
         LinearLayout top = new LinearLayout(c) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 modeLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                modeLp.leftMargin = chipGap;
                 modeLp.rightMargin = chipGap;
                 super.onMeasure(widthSpec, heightSpec);
+                if (chip.getVisibility() == View.GONE) return;
+
                 int titleWidth = (int) Math.ceil(Layout.getDesiredWidth(title.getText(), title.getPaint()))
                         + title.getCompoundPaddingLeft() + title.getCompoundPaddingRight();
-                if (chip.getVisibility() == View.GONE || topText.getMeasuredWidth() >= titleWidth) return;
+                int statusWidth = (int) Math.ceil(Layout.getDesiredWidth(status.getText(), status.getPaint()))
+                        + status.getCompoundPaddingLeft() + status.getCompoundPaddingRight();
+                int textWidth = Math.max(titleWidth, statusWidth);
+                if (chip.getMeasuredWidth() > 0 && topText.getMeasuredWidth() >= textWidth) return;
 
-                // Reserve the fixed controls and the title before giving the chip any space.
+                // Reserve the fixed controls and both lines of text before sizing the chip.
                 int available = getMeasuredWidth() - getPaddingLeft() - getPaddingRight();
                 for (int i = 0; i < getChildCount(); i++) {
                     View child = getChildAt(i);
@@ -709,9 +716,11 @@ public class OrbitSession extends VoiceInteractionSession {
                     available -= lp.leftMargin + lp.rightMargin;
                     if (child != topText) available -= child.getMeasuredWidth();
                 }
-                int chipSpace = Math.max(0, available - titleWidth);
-                modeLp.rightMargin = Math.min(chipGap, chipSpace);
-                modeLp.width = chipSpace - modeLp.rightMargin;
+                modeLp.width = Math.max(0, available - textWidth - 2 * chipGap);
+                if (modeLp.width == 0) {
+                    modeLp.leftMargin = 0;
+                    modeLp.rightMargin = 0;
+                }
                 super.onMeasure(widthSpec, heightSpec);
             }
         };

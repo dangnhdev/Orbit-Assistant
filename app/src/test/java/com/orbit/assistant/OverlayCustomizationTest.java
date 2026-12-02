@@ -211,46 +211,58 @@ public class OverlayCustomizationTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    public void longModelLabelLeavesRoomForTheLeloTitle() {
+    public void longStatusShrinksTheModelChipBeforeEllipsizing() {
         Prefs.get(context).edit().putBoolean(Prefs.LELO_MODE, true).commit();
         View root = overlay(Prefs.OVERLAY_STYLE_CLASSIC);
         TextView title = textView(root, UiKit.LELO_TITLE);
         TextView status = textView(root, "Ready");
         TextView chip = startsWith(root, AiSelections.FALLBACK.shortLabel());
         chip.setText("provider/a-long-model-name · OpenRouter  ▾");
-        status.setText("Now using a model with a long name");
+
+        layoutOverlay(root, 411);
+        int readyChipWidth = chip.getWidth();
+        assertTrue(readyChipWidth > 0);
+
+        status.setText("Now using a model with a name too long to fit in the overlay header");
 
         layoutOverlay(root, 411);
 
         assertEquals(1, title.getLineCount());
-        assertTrue(title.getWidth() >= Layout.getDesiredWidth(title.getText(), title.getPaint()));
+        assertEquals(0, title.getLayout().getEllipsisCount(0));
         assertEquals(1, status.getLineCount());
+        assertEquals(0, chip.getWidth());
         assertTrue(status.getLayout().getEllipsisCount(0) > 0);
-        assertTrue(chip.getWidth() >= UiKit.dp(context, 62));
-        assertTrue(chip.getWidth() < UiKit.dp(context, 158));
+
+        status.setText("Ready");
+        layoutOverlay(root, 411);
+        assertEquals(readyChipWidth, chip.getWidth());
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    public void classicKeepsEveryHeaderButtonInTheSheetAt360Dp() {
-        assertClassicHeaderFitsAt360Dp(false);
+    public void classicKeepsItsHeaderInTheSheetAtPhoneWidths() {
+        assertClassicHeaderFits(384, false);
+        assertClassicHeaderFits(360, false);
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    public void classicKeepsEveryHeaderButtonInTheSheetAt360DpWithLelo() {
-        assertClassicHeaderFitsAt360Dp(true);
+    public void classicKeepsItsHeaderInTheSheetAtPhoneWidthsWithLelo() {
+        assertClassicHeaderFits(384, true);
+        assertClassicHeaderFits(360, true);
     }
 
-    private void assertClassicHeaderFitsAt360Dp(boolean lelo) {
+    private void assertClassicHeaderFits(int widthDp, boolean lelo) {
         hide(Prefs.OVERLAY_SHOW_VOICE);
         Prefs.get(context).edit().putBoolean(Prefs.LELO_MODE, lelo).commit();
         View root = overlay(Prefs.OVERLAY_STYLE_CLASSIC);
         TextView title = textView(root, UiKit.appTitle(context));
+        TextView status = textView(root, "Ready");
         TextView chip = startsWith(root, AiSelections.FALLBACK.shortLabel());
-        chip.setText("provider/a-long-model-name · OpenRouter  ▾");
+        chip.setText(AiSelection.of(Prefs.PROVIDER_OPENAI_COMPATIBLE, "gpt-6.2-sol-fast", null)
+                .shortLabel() + "  ▾");
 
-        layoutOverlay(root, 360);
+        layoutOverlay(root, widthDp);
 
         View close = find(root, "Close Orbit");
         View header = (View) close.getParent();
@@ -270,12 +282,19 @@ public class OverlayCustomizationTest {
         }
         assertTrue("header stays within the sheet's content width",
                 header.getRight() <= sheet.getWidth() - sheet.getPaddingRight());
-        assertEquals(1, title.getLineCount());
-        assertTrue(chip.getWidth() < UiKit.dp(context, 62));
-        if (lelo) {
+        String where = title.getText() + " at " + widthDp + "dp";
+        assertEquals(where, 1, title.getLineCount());
+        assertEquals(where + " shows Ready in full", 0, status.getLayout().getEllipsisCount(0));
+        View topText = (View) status.getParent().getParent();
+        if (chip.getWidth() > 0) {
+            int gap = chip.getLeft() - topText.getRight();
+            assertTrue(where + " has a chip gap of " + gap + "px", gap >= UiKit.dp(context, 8));
+        }
+        if (widthDp == 360) assertTrue(chip.getWidth() < UiKit.dp(context, 62));
+        if (lelo && widthDp == 360) {
             assertEquals(0, chip.getWidth());
             assertTrue(title.getLayout().getEllipsisCount(0) > 0);
-        } else {
+        } else if (!lelo) {
             assertEquals(0, title.getLayout().getEllipsisCount(0));
         }
     }
