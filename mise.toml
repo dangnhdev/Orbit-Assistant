@@ -1,0 +1,6 @@
+[tools]
+java = "temurin-17.0.21.1+2"
+
+[env]
+ANDROID_HOME = "{{ env.HOME }}/Library/Android/sdk"
+ANDROID_SDK_ROOT = "{{ env.HOME }}/Library/Android/sdk"
