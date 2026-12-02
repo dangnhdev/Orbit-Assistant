@@ -652,6 +652,7 @@ public class OrbitSession extends VoiceInteractionSession {
         // together. The personal Lelo note deliberately stays out of the overlay.
         TextView title = UiKit.text(c, UiKit.appTitle(c), style.titleSp, UiKit.TEXT, true);
         title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         titleRow.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -689,34 +690,29 @@ public class OrbitSession extends VoiceInteractionSession {
         TextView chip = modeChip;
         LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(c, 32));
-        modeLp.setMargins(0, 0, UiKit.dp(c, 8), 0);
+        int chipGap = UiKit.dp(c, 8);
         LinearLayout top = new LinearLayout(c) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                modeLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                modeLp.rightMargin = chipGap;
                 super.onMeasure(widthSpec, heightSpec);
                 int titleWidth = (int) Math.ceil(Layout.getDesiredWidth(title.getText(), title.getPaint()))
                         + title.getCompoundPaddingLeft() + title.getCompoundPaddingRight();
-                if (topText.getMeasuredWidth() >= titleWidth) return;
+                if (chip.getVisibility() == View.GONE || topText.getMeasuredWidth() >= titleWidth) return;
 
-                // The weighted title column gets the remainder. Reserve its title width by
-                // shrinking the chip after accounting for every visible control and margin.
+                // Reserve the fixed controls and the title before giving the chip any space.
                 int available = getMeasuredWidth() - getPaddingLeft() - getPaddingRight();
                 for (int i = 0; i < getChildCount(); i++) {
                     View child = getChildAt(i);
-                    if (child.getVisibility() == View.GONE) continue;
+                    if (child == chip || child.getVisibility() == View.GONE) continue;
                     LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
                     available -= lp.leftMargin + lp.rightMargin;
-                    if (child != topText && child != chip) available -= child.getMeasuredWidth();
+                    if (child != topText) available -= child.getMeasuredWidth();
                 }
-                int chipWidth = chip.getVisibility() == View.GONE ? 0
-                        : Math.max(chip.getMinWidth(), available - titleWidth);
-                int shortfall = titleWidth + chipWidth - available;
-                if (shortfall > 0) {
-                    // Preserve the minimum sizes even if the window is narrower than their sum.
-                    widthSpec = MeasureSpec.makeMeasureSpec(getMeasuredWidth() + shortfall, MeasureSpec.EXACTLY);
-                }
-                modeLp.width = chipWidth;
+                int chipSpace = Math.max(0, available - titleWidth);
+                modeLp.rightMargin = Math.min(chipGap, chipSpace);
+                modeLp.width = chipSpace - modeLp.rightMargin;
                 super.onMeasure(widthSpec, heightSpec);
-                modeLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
             }
         };
         top.setGravity(Gravity.CENTER_VERTICAL);

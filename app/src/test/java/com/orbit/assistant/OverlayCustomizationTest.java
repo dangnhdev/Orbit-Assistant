@@ -230,6 +230,56 @@ public class OverlayCustomizationTest {
         assertTrue(chip.getWidth() < UiKit.dp(context, 158));
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void classicKeepsEveryHeaderButtonInTheSheetAt360Dp() {
+        assertClassicHeaderFitsAt360Dp(false);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void classicKeepsEveryHeaderButtonInTheSheetAt360DpWithLelo() {
+        assertClassicHeaderFitsAt360Dp(true);
+    }
+
+    private void assertClassicHeaderFitsAt360Dp(boolean lelo) {
+        hide(Prefs.OVERLAY_SHOW_VOICE);
+        Prefs.get(context).edit().putBoolean(Prefs.LELO_MODE, lelo).commit();
+        View root = overlay(Prefs.OVERLAY_STYLE_CLASSIC);
+        TextView title = textView(root, UiKit.appTitle(context));
+        TextView chip = startsWith(root, AiSelections.FALLBACK.shortLabel());
+        chip.setText("provider/a-long-model-name · OpenRouter  ▾");
+
+        layoutOverlay(root, 360);
+
+        View close = find(root, "Close Orbit");
+        View header = (View) close.getParent();
+        View sheet = (View) header.getParent();
+        int iconSize = UiKit.dp(context, OverlayStyle.CLASSIC.iconDp);
+        for (String description : new String[]{"Close Orbit", "Recent chats", "New chat", "More options"}) {
+            View button = find(root, description);
+            assertNotNull(description, button);
+            assertEquals(description, iconSize, button.getWidth());
+            assertEquals(description, iconSize, button.getHeight());
+            assertTrue(description, button.getLeft() >= 0 && button.getTop() >= 0);
+            assertTrue(description, button.getRight() <= header.getWidth()
+                    && button.getBottom() <= header.getHeight());
+            int sheetRight = header.getLeft() + button.getRight();
+            assertTrue(description + " reaches " + sheetRight + " in a " + sheet.getWidth() + "px sheet",
+                    sheetRight <= sheet.getWidth());
+        }
+        assertTrue("header stays within the sheet's content width",
+                header.getRight() <= sheet.getWidth() - sheet.getPaddingRight());
+        assertEquals(1, title.getLineCount());
+        assertTrue(chip.getWidth() < UiKit.dp(context, 62));
+        if (lelo) {
+            assertEquals(0, chip.getWidth());
+            assertTrue(title.getLayout().getEllipsisCount(0) > 0);
+        } else {
+            assertEquals(0, title.getLayout().getEllipsisCount(0));
+        }
+    }
+
     private void layoutOverlay(View root, int widthDp) {
         int width = UiKit.dp(context, widthDp);
         int height = UiKit.dp(context, 891);
