@@ -31,6 +31,7 @@ public final class PendingRequestStore {
         public final String id, conversationId, prompt, screenText, screenshotPath, status, error, trustedTaskContext;
         /** The provider, model and strength this request is sent with. Frozen when it is queued. */
         public final AiSelection selection;
+        final String compatibleBaseUrl;
         /**
          * Every image frozen for this request, in the order the user attached them.
          *
@@ -105,7 +106,7 @@ public final class PendingRequestStore {
                     boolean committed, String variantTarget) {
             this(id, conversationId, prompt, screenText, screenshotPaths, status, error,
                     createdAt, updatedAt, voiceRequest, draftReply, selection, explicitAttachment,
-                    trustedTaskContext, committed, variantTarget, null);
+                    trustedTaskContext, committed, variantTarget, null, "");
         }
 
         /** The full constructor, with how Auto routed the request when it did. */
@@ -113,7 +114,9 @@ public final class PendingRequestStore {
                     List<String> screenshotPaths, String status, String error, long createdAt,
                     long updatedAt, boolean voiceRequest, boolean draftReply,
                     AiSelection selection, boolean explicitAttachment, String trustedTaskContext,
-                    boolean committed, String variantTarget, SmartRouter.Route route) {
+                    boolean committed, String variantTarget, SmartRouter.Route route,
+                    String compatibleBaseUrl) {
+            this.compatibleBaseUrl = compatibleBaseUrl;
             this.route = route;
             this.committed = committed;
             this.variantTarget = variantTarget == null ? "" : variantTarget.trim();
@@ -220,7 +223,9 @@ public final class PendingRequestStore {
         Item item = new Item(UUID.randomUUID().toString(), conversationId, prompt == null ? "" : prompt,
                 screenText == null ? "" : screenText, screenshotPaths,
                 QUEUED, "", now, now, voiceRequest, draftReply, selection, explicitAttachment,
-                trustedTaskContext, false, variantTarget, route);
+                trustedTaskContext, false, variantTarget, route,
+                selection != null && Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(selection.provider)
+                        ? Prefs.openAiCompatibleBaseUrl(c) : "");
         List<Item> all = readAll(c);
         all.add(0, item);
         trim(all);
@@ -315,7 +320,7 @@ public final class PendingRequestStore {
             all.set(x, new Item(i.id, i.conversationId, i.prompt, i.screenText, i.screenshotPaths,
                     i.status, i.error, i.createdAt, System.currentTimeMillis(), i.voiceRequest,
                     i.draftReply, i.selection, i.explicitAttachment, i.trustedTaskContext,
-                    true, i.variantTarget, i.route));
+                    true, i.variantTarget, i.route, i.compatibleBaseUrl));
             writeAll(c, all, true);
             return true;
         }
@@ -350,7 +355,7 @@ public final class PendingRequestStore {
             all.set(x, new Item(i.id, i.conversationId, i.prompt, i.screenText, i.screenshotPaths,
                     status, error, i.createdAt, now, i.voiceRequest, i.draftReply,
                     i.selection, i.explicitAttachment, i.trustedTaskContext, i.committed, i.variantTarget,
-                    i.route));
+                    i.route, i.compatibleBaseUrl));
             break;
         }
         trim(all);
@@ -380,7 +385,8 @@ public final class PendingRequestStore {
                         o.optString("trustedTaskContext", ""),
                         o.optBoolean("committed", false),
                         o.optString("variantTarget", ""),
-                        SmartRouter.Route.fromJson(o.optJSONObject("route"), stored)));
+                        SmartRouter.Route.fromJson(o.optJSONObject("route"), stored),
+                        o.optString("compatibleBaseUrl", "")));
             }
         } catch (Exception ignored) {}
         return result;
@@ -445,7 +451,8 @@ public final class PendingRequestStore {
                 if (!i.variantTarget.isEmpty()) arr.getJSONObject(arr.length() - 1).put("variantTarget", i.variantTarget);
                 // Only for an Auto request: what was asked for, why this route, and the policy that
                 // chose it. The exact selection itself is the aiSelection above.
-                if (i.route != null) arr.getJSONObject(arr.length() - 1).put("route", i.route.toJson());
+                if (i.route != null) record.put("route", i.route.toJson());
+                if (!i.compatibleBaseUrl.isEmpty()) record.put("compatibleBaseUrl", i.compatibleBaseUrl);
             }
         } catch (Exception ignored) {}
         SharedPreferences.Editor edit = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)

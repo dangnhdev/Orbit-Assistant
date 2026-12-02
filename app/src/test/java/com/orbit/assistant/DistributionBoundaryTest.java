@@ -16,6 +16,8 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -42,14 +44,23 @@ import java.util.stream.Stream;
 @Config(sdk = 35)
 public final class DistributionBoundaryTest {
 
+    @Implements(value = OrbitDistribution.class, isInAndroidSdk = false)
+    public static final class ReleaseOrbitLocal {
+        @Implementation protected static boolean installsOrbitLocalComponent() { return true; }
+        @Implementation protected static boolean supportsOrbitLocal() { return true; }
+    }
+
     // ---- the GitHub edition is unchanged -----------------------------------------------------------
 
-    @Test public void theDebugForkIdentifiesAsGitHubWithoutSelfUpdates() {
+    @Test public void theDebugForkDisallowsSelfUpdatesAndOrbitLocal() {
         assertEquals("github", OrbitEdition.ID);
         assertEquals(OrbitDistribution.Channel.GITHUB, OrbitDistribution.current());
         assertFalse(OrbitDistribution.isPlay());
         assertFalse(OrbitDistribution.selfUpdates());
-        assertTrue(OrbitDistribution.installsOrbitLocalComponent());
+        assertFalse(OrbitDistribution.installsOrbitLocalComponent());
+        assertFalse(OrbitDistribution.supportsOrbitLocal());
+        assertEquals(OrbitDistribution.FORK_LOCAL_UNAVAILABLE,
+                OrbitLocalClient.unavailableReason(RuntimeEnvironment.getApplication()));
         assertEquals("GitHub", OrbitDistribution.label());
     }
 
@@ -177,7 +188,6 @@ public final class DistributionBoundaryTest {
 
     /** Orbit Local serves only the GitHub-signed edition. */
     @Test public void orbitLocalIsUsableOnlyByTheGitHubEdition() {
-        assertTrue(OrbitDistribution.supportsOrbitLocal());
         assertTrue(OrbitDistribution.supportsOrbitLocal(OrbitDistribution.Channel.GITHUB));
         assertFalse(OrbitDistribution.supportsOrbitLocal(OrbitDistribution.Channel.PLAY));
         String component = withoutComments(

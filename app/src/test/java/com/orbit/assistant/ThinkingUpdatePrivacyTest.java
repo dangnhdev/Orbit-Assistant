@@ -8,6 +8,7 @@ import static org.junit.Assert.fail;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -16,6 +17,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -187,7 +189,7 @@ public final class ThinkingUpdatePrivacyTest {
      * notice on a device.
      */
     @Test public void theStreamReaderConsumesSummaryEventsAndNeverRawReasoning() {
-        String client = read("app/src/main/java/com/orbit/assistant/ChatGptClient.java");
+        String client = read("app/src/main/java/com/orbit/assistant/ResponsesProtocol.java");
         assertTrue("the summary text events must be the ones Orbit reads",
                 client.contains("response.reasoning_summary_text."));
         // Read-shaped tokens only: the class documents by name what it refuses to consume, and
@@ -199,6 +201,33 @@ public final class ThinkingUpdatePrivacyTest {
             assertFalse("Orbit must never read " + forbidden + " from the response stream",
                     client.contains(forbidden));
         }
+    }
+
+    @Test public void completedAnswerOnlyIncludesAssistantOutputText() throws Exception {
+        JSONObject completed = new JSONObject("""
+                {"type":"response.completed","response":{"output":[
+                  {"type":"reasoning","content":[{"type":"output_text","text":"hidden reasoning"}]},
+                  {"type":"message","role":"user","content":[{"type":"output_text","text":"user text"}]},
+                  {"type":"message","role":"assistant","content":[
+                    {"type":"reasoning_text","text":"hidden part"},
+                    {"type":"output_text","text":"Visible answer."}
+                  ]}
+                ]}}
+                """);
+        String events = "data: " + new JSONObject().put("type", "response.reasoning_text.delta")
+                .put("delta", "hidden delta") + "\n\ndata: " + completed + "\n\n";
+        List<String> updates = new ArrayList<>();
+        ResponsesProtocol.SseResult result = ResponsesProtocol.readSse(
+                new ByteArrayInputStream(events.getBytes(StandardCharsets.UTF_8)),
+                new AssistantClient.Callback() {
+                    @Override public void onDelta(String text) { updates.add(text); }
+                    @Override public void onThinking(ThinkingUpdate update) { updates.add(update.text); }
+                    @Override public void onSuccess(AssistantReply reply) {}
+                    @Override public void onError(String message) { fail(message); }
+                }, true, false, () -> false, "Request failed");
+
+        assertEquals("Visible answer.", result.output);
+        assertTrue(updates.isEmpty());
     }
 
     /** No surface may render an update through Orbit's markdown or rich-response renderers. */

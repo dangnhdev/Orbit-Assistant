@@ -179,6 +179,7 @@ public final class OrbitLocalVisibilityTest {
      * installed package Orbit cannot verify reads as UNTRUSTED, never as INSTALLED, and
      * {@code isUsable} stays false.
      */
+    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
     @Test public void aVisiblePackageWithTheRightNameIsStillNotTrusted() {
         installFakeComponent();
 
@@ -193,6 +194,7 @@ public final class OrbitLocalVisibilityTest {
     }
 
     /** With nothing installed, the same query reports exactly that. */
+    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
     @Test public void anAbsentPackageReadsAsNotInstalled() {
         assertFalse(OrbitLocalComponent.isInstalled(context));
         assertEquals(OrbitLocalComponent.State.NOT_INSTALLED, OrbitLocalComponent.state(context));

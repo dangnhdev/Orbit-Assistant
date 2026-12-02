@@ -1,6 +1,7 @@
 package com.orbit.assistant;
 
 import android.graphics.Bitmap;
+import android.os.CancellationSignal;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -52,6 +53,8 @@ public final class AiRequest {
      * {@link OrbitRequestManager} already refuses their late results.
      */
     public final BooleanSupplier cancelled;
+    final CancellationSignal cancellationSignal;
+    final String compatibleBaseUrl;
     /**
      * True when the user has Thinking updates on, so a provider may ask for reasoning summaries.
      *
@@ -83,6 +86,8 @@ public final class AiRequest {
         this.trustedTaskContext = b.trustedTaskContext == null ? "" : b.trustedTaskContext;
         this.keptContext = b.keptContext == null ? KeptContext.Prepared.NONE : b.keptContext;
         this.cancelled = b.cancelled == null ? () -> false : b.cancelled;
+        this.cancellationSignal = b.cancellationSignal;
+        this.compatibleBaseUrl = b.compatibleBaseUrl;
         this.thinkingUpdates = b.thinkingUpdates;
     }
 
@@ -101,6 +106,8 @@ public final class AiRequest {
         private String trustedTaskContext;
         private KeptContext.Prepared keptContext;
         private BooleanSupplier cancelled;
+        private CancellationSignal cancellationSignal;
+        private String compatibleBaseUrl;
         private boolean thinkingUpdates;
 
         public Builder prompt(String v) { prompt = v; return this; }
@@ -115,6 +122,8 @@ public final class AiRequest {
         public Builder trustedTaskContext(String v) { trustedTaskContext = v; return this; }
         public Builder keptContext(KeptContext.Prepared v) { keptContext = v; return this; }
         public Builder cancelled(BooleanSupplier v) { cancelled = v; return this; }
+        Builder cancellationSignal(CancellationSignal v) { cancellationSignal = v; return this; }
+        Builder compatibleBaseUrl(String v) { compatibleBaseUrl = v; return this; }
         public Builder thinkingUpdates(boolean v) { thinkingUpdates = v; return this; }
         public AiRequest build() { return new AiRequest(this); }
     }

@@ -66,9 +66,11 @@ public final class OrbitDistribution {
         return PACKAGE_NAME.equals(BuildConfig.APPLICATION_ID) && selfUpdates(current());
     }
 
+    static final String FORK_LOCAL_UNAVAILABLE = "Orbit Local is unavailable in this Orbit Fork build.";
+
     /** Whether Orbit may download the Orbit Local component APK and hand it to Android. */
     public static boolean installsOrbitLocalComponent() {
-        return installsOrbitLocalComponent(current());
+        return PACKAGE_NAME.equals(BuildConfig.APPLICATION_ID) && installsOrbitLocalComponent(current());
     }
 
     /**
@@ -76,11 +78,11 @@ public final class OrbitDistribution {
      *
      * <p>The component is GitHub-only and serves only an Orbit signed with the GitHub release key:
      * its bind permission is signature-level, and it checks Orbit's certificate on every call. The
-     * Play edition carries Google Play's signature instead, so a component left behind by a GitHub
-     * install can never serve it, and Orbit must not present one as usable.
+     * Play edition carries Google Play's signature instead. This also requires the release package
+     * name, which the component checks before serving a request.
      */
     public static boolean supportsOrbitLocal() {
-        return supportsOrbitLocal(current());
+        return PACKAGE_NAME.equals(BuildConfig.APPLICATION_ID) && supportsOrbitLocal(current());
     }
 
     /**

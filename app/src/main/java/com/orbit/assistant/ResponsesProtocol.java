@@ -311,6 +311,25 @@ final class ResponsesProtocol {
     static SseResult readSse(InputStream in, AssistantClient.Callback cb,
                              boolean thinkingUpdates, boolean streamPlainText,
                              BooleanSupplier cancelled, String fallbackError) throws Exception {
+        return readSse(in, cb, thinkingUpdates, streamPlainText, cancelled, fallbackError, false);
+    }
+
+    private static final String INCOMPLETE_RESPONSE =
+            "The OpenAI-compatible response ended before it was complete.";
+
+    static final class StreamFailure extends Exception {
+        StreamFailure(String message) { super(message); }
+    }
+
+    static SseResult readCompatibleSse(InputStream in, AssistantClient.Callback cb,
+                                       boolean thinkingUpdates, BooleanSupplier cancelled) throws Exception {
+        return readSse(in, cb, thinkingUpdates, true, cancelled, "", true);
+    }
+
+    private static SseResult readSse(InputStream in, AssistantClient.Callback cb,
+                                     boolean thinkingUpdates, boolean streamPlainText,
+                                     BooleanSupplier cancelled, String fallbackError,
+                                     boolean requireCompletion) throws Exception {
         StringBuilder raw = new StringBuilder();
         String completedFallback = "";
         String discoveredSource = "";
@@ -321,6 +340,7 @@ final class ResponsesProtocol {
         HostedSearchSchemaTrace.Snapshot schema = new HostedSearchSchemaTrace.Snapshot();
         String lastVisible = "";
         boolean sawSummary = false;
+        boolean completed = false;
         boolean answerStarted = false;
         // Allocated either way; it holds nothing at all until something feeds it.
         ThinkingUpdateStream summary = new ThinkingUpdateStream();
@@ -360,7 +380,11 @@ final class ResponsesProtocol {
                 } else if ("response.output_text.done".equals(type) && raw.length() == 0) {
                     raw.append(event.optString("text", ""));
                 } else if ("response.completed".equals(type)) {
+                    completed = true;
                     completedFallback = extractCompletedText(event);
+                    if (requireCompletion) break;
+                } else if (requireCompletion && "response.incomplete".equals(type)) {
+                    throw new StreamFailure(INCOMPLETE_RESPONSE);
                 } else if (thinkingUpdates && !answerStarted && SUMMARY_PART_ADDED.equals(type)) {
                     summary.beginPart();
                 } else if (thinkingUpdates && !answerStarted && type.startsWith(SUMMARY_TEXT_PREFIX)) {
@@ -377,10 +401,16 @@ final class ResponsesProtocol {
                                 ? ThinkingUpdate.Stage.WEB_RESULTS : ThinkingUpdate.Stage.WEB_SEARCH));
                     }
                 } else if ("response.failed".equals(type) || "error".equals(type)) {
+                    if (requireCompletion) {
+                        throw new StreamFailure("The OpenAI-compatible endpoint reported an error (" + type + ").");
+                    }
                     String message = extractEventError(event);
                     throw new Exception(message.isEmpty() ? fallbackError : message);
                 }
             }
+        }
+        if (requireCompletion && !completed && !cancelled.getAsBoolean()) {
+            throw new StreamFailure(INCOMPLETE_RESPONSE);
         }
         if (!discoveredSources.isEmpty()) discoveredSource = discoveredSources.iterator().next();
         return new SseResult(raw.length() > 0 ? raw.toString() : completedFallback,
@@ -600,12 +630,13 @@ final class ResponsesProtocol {
             StringBuilder b = new StringBuilder();
             for (int i = 0; i < output.length(); i++) {
                 JSONObject item = output.optJSONObject(i);
-                if (item == null) continue;
+                if (item == null || !"message".equals(item.optString("type"))
+                        || !"assistant".equals(item.optString("role", "assistant"))) continue;
                 JSONArray content = item.optJSONArray("content");
                 if (content == null) continue;
                 for (int j = 0; j < content.length(); j++) {
                     JSONObject c = content.optJSONObject(j);
-                    if (c == null) continue;
+                    if (c == null || !"output_text".equals(c.optString("type"))) continue;
                     String t = c.optString("text", "");
                     if (!t.isEmpty()) b.append(t);
                 }

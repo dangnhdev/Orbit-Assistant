@@ -2,6 +2,7 @@ package com.orbit.assistant;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.CancellationSignal;
 
 import androidx.annotation.NonNull;
 import androidx.work.Worker;
@@ -17,6 +18,15 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Executes an Orbit AI turn independently of any visible Activity or assistant sheet. */
 public final class OrbitRequestWorker extends Worker {
     public static final String KEY_REQUEST_ID = "request_id";
+
+    private final CancellationSignal cancellationSignal = new CancellationSignal();
+    private volatile CountDownLatch compatibleResponse;
+
+    @Override public void onStopped() {
+        cancellationSignal.cancel();
+        CountDownLatch waiting = compatibleResponse;
+        if (waiting != null) waiting.countDown();
+    }
 
     private static final class RequestOutcome {
         final AssistantReply reply;
@@ -327,6 +337,8 @@ public final class OrbitRequestWorker extends Worker {
                                           AiSelection selection, String requestId,
                                           boolean streamDeltas, int timeoutMinutes) {
         CountDownLatch latch = new CountDownLatch(1);
+        boolean compatible = Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(selection.provider);
+        if (compatible) compatibleResponse = latch;
         AtomicReference<AssistantReply> replyRef = new AtomicReference<>();
         AtomicReference<String> errorRef = new AtomicReference<>();
         // Measured on this phone from hand-off to finished answer: what Response details calls
@@ -339,7 +351,7 @@ public final class OrbitRequestWorker extends Worker {
                 () -> isStopped() || OrbitRequestManager.isCancelled(c, requestId),
                 // Frozen at enqueue: an Auto request carries the exact route chosen then, and
                 // nothing here routes again.
-                AssistantClient.Routing.of(item),
+                AssistantClient.Routing.of(item), compatible ? cancellationSignal : null,
                 new AssistantClient.Callback() {
                     /**
                      * True once any answer text has streamed. A status update after that point is
@@ -399,13 +411,18 @@ public final class OrbitRequestWorker extends Worker {
                 });
 
         try {
+            if (compatible && isStopped()) return new RequestOutcome(replyRef.get(), errorRef.get());
             if (!latch.await(timeoutMinutes, TimeUnit.MINUTES)) {
+                if (compatible) cancellationSignal.cancel();
                 return new RequestOutcome(null, "Orbit timed out while waiting for "
                         + AiProviders.forSelection(c, selection).displayName() + ".");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            if (compatible) cancellationSignal.cancel();
             return new RequestOutcome(null, "Orbit request was interrupted.");
+        } finally {
+            if (compatible) compatibleResponse = null;
         }
         return new RequestOutcome(replyRef.get(), errorRef.get());
     }

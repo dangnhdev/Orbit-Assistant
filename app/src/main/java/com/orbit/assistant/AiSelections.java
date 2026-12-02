@@ -178,6 +178,10 @@ public final class AiSelections {
         if (!AiProviders.byId(stored.provider).selectable(c)) {
             return withProvider(stored, Prefs.PROVIDER_CHATGPT);
         }
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(stored.provider)) {
+            AiModelSpec model = OrbitModelCatalog.spec(stored.provider, stored.model);
+            if (model == null || !model.selectable()) return withProvider(c, null, stored.provider);
+        }
         return stored;
     }
 

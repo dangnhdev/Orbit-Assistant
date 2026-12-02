@@ -120,8 +120,11 @@ public final class OnboardingConnectTest {
         AiProvider local = AiProviders.byId(Prefs.PROVIDER_LOCAL);
         assertTrue("its status must be the provider layer's, not a guess",
                 text.contains(local.statusDetail(context)));
+        assertFalse(text.contains("Set up Orbit Local"));
+        assertFalse(text.contains("Use Orbit Local"));
     }
 
+    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
     @Test public void orbitLocalStatesWhatItCannotDoYet() {
         AiProvider local = AiProviders.byId(Prefs.PROVIDER_LOCAL);
         String missing = OnboardingActivity.missingCapabilitySentence(local.capabilities());
@@ -151,6 +154,7 @@ public final class OnboardingConnectTest {
         assertEquals("", OnboardingActivity.missingCapabilitySentence(everything));
     }
 
+    @Config(shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
     @Test public void anUnreadyOrbitLocalOffersSetupRatherThanUse() {
         AiProvider local = AiProviders.byId(Prefs.PROVIDER_LOCAL);
         String text = connectText();

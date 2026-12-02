@@ -141,7 +141,8 @@ final class OrbitLocalProvider implements AiProvider {
 
     @Override public String statusDetail(Context context) {
         if (!OrbitDistribution.supportsOrbitLocal()) {
-            return "Not available in the Google Play edition";
+            return OrbitDistribution.isPlay() ? "Not available in the Google Play edition"
+                    : "Not available in this Orbit Fork build";
         }
         if (!DeviceCapabilityCheck.allowsLocalAi(DeviceCapabilityCheck.assess(context))) {
             return "Not supported on this device";

@@ -91,9 +91,8 @@ public final class OrbitLocalInstaller {
     /** Downloads and fully verifies the component APK for this Orbit release. */
     public static void downloadAsync(Context context, Callback callback) {
         if (!OrbitDistribution.installsOrbitLocalComponent()) {
-            // The Play edition never fetches the component APK. Said once, synchronously, and
-            // nothing is queued, downloaded, or written.
-            callback.onError(OrbitDistribution.PLAY_REFUSAL);
+            callback.onError(OrbitDistribution.isPlay()
+                    ? OrbitDistribution.PLAY_REFUSAL : OrbitDistribution.FORK_LOCAL_UNAVAILABLE);
             return;
         }
         Context app = context.getApplicationContext();
@@ -320,7 +319,8 @@ public final class OrbitLocalInstaller {
      */
     public static void launchInstaller(Activity activity, File apk) throws Exception {
         if (!OrbitDistribution.installsOrbitLocalComponent()) {
-            throw new InstallException(OrbitDistribution.PLAY_REFUSAL);
+            throw new InstallException(OrbitDistribution.isPlay()
+                    ? OrbitDistribution.PLAY_REFUSAL : OrbitDistribution.FORK_LOCAL_UNAVAILABLE);
         }
         InstallStage stage = InstallStage.APK_MISSING;
         try {

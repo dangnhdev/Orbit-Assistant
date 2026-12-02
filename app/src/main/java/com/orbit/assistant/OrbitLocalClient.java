@@ -61,7 +61,7 @@ public final class OrbitLocalClient {
     public static String unavailableReason(Context context) {
         // The Play edition cannot use any component, whatever is installed; see
         // OrbitDistribution.supportsOrbitLocal.
-        if (!OrbitDistribution.supportsOrbitLocal()) return LocalAiActivity.PLAY_UNAVAILABLE;
+        if (!OrbitDistribution.supportsOrbitLocal()) return LocalAiActivity.unavailableMessage();
         switch (OrbitLocalComponent.state(context)) {
             case INSTALLED: return "";
             case UPDATE_REQUIRED: return UPDATE_REQUIRED;

@@ -146,6 +146,7 @@ public final class ProviderCatalogRepository {
                 .putLong(provider + "_at", System.currentTimeMillis()).apply();
         OrbitModelCatalog.installDynamic(provider, merged);
         loadedOpenAiCompatibleCatalog = encoded;
+        ModelLibraryStore.clearUnavailableProviderDefault(c, provider);
         return changed;
     }
 

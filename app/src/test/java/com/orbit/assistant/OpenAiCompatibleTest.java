@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.CancellationSignal;
 
 import org.json.JSONObject;
 import org.junit.After;
@@ -19,13 +20,24 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
@@ -142,18 +154,19 @@ public final class OpenAiCompatibleTest {
         String events = event("response.reasoning_text.delta", "delta", "private reasoning")
                 + event("response.output_text.delta", "delta", raw.substring(0, 18))
                 + event("response.output_text.delta", "delta", raw.substring(18))
-                + event("response.output_text.done", "text", raw);
+                + event("response.output_text.done", "text", raw)
+                + event("response.completed", "id", "response_1");
         List<String> deltas = new ArrayList<>();
-        ResponsesProtocol.SseResult stream = ResponsesProtocol.readSse(
-                new ByteArrayInputStream(events.getBytes(StandardCharsets.UTF_8)),
-                new AssistantClient.Callback() {
-                    @Override public void onDelta(String text) { deltas.add(text); }
-                    @Override public void onSuccess(AssistantReply reply) {}
-                    @Override public void onError(String message) {}
-                }, true, true, () -> false, "Request failed");
-        assertFalse(stream.sawReasoningSummary);
+        Outcome outcome = new Outcome() {
+            @Override public void onDelta(String text) { deltas.add(text); }
+        };
+        OpenAiCompatibleClient.sendResponse(new FixtureHttp("text/event-stream; charset=utf-8", events),
+                new JSONObject(), AiRequest.builder().selection(selection(AiStrength.NONE)).build(),
+                false, outcome);
+        assertNull(outcome.error);
         assertEquals("Set the timer?", deltas.get(deltas.size() - 1));
-        AssistantReply reply = ChatGptClient.parseReply(stream.output, false, stream.sourceUrl);
+        AssistantReply reply = outcome.reply;
+        assertNotNull(reply);
         assertEquals("Set the timer?", reply.text);
         assertEquals(1, reply.actions.size());
         assertEquals("SET_TIMER", reply.actions.get(0).type);
@@ -175,6 +188,189 @@ public final class OpenAiCompatibleTest {
         AssistantReply reply = ChatGptClient.parseReply(stream.output, false, stream.sourceUrl);
         assertEquals("One sentence.", reply.text);
         assertTrue(reply.actions.isEmpty());
+    }
+
+    @Test public void aQueuedRequestCannotCrossEndpointsEvenWhenTheModelIsTheSame() throws Exception {
+        TestWorkManager.ensureInitialized(context);
+        assertTrue(SecureStore.saveOpenAiCompatibleConnection(context, BASE_URL + "/", SECRET));
+        assertTrue(ProviderCatalogRepository.saveOpenAiCompatibleCatalog(
+                context, BASE_URL, ProviderCatalogRepository.parseOpenAiCompatible(MODELS)));
+        String requestId = OrbitRequestManager.enqueue(context, "endpoint-switch",
+                "Explain why oak trees shed their leaves.", "", (Bitmap) null, false, false,
+                selection(AiStrength.NONE), null);
+        PendingRequestStore.markRunning(context, requestId);
+        PendingRequestStore.Item item = PendingRequestStore.load(context, requestId);
+        assertNotNull(item);
+
+        try (ServerSocket endpointB = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            endpointB.setSoTimeout(250);
+            String newBase = "https://127.0.0.1:" + endpointB.getLocalPort() + "/v1";
+            assertTrue(SecureStore.saveOpenAiCompatibleConnection(context, newBase, "another-test-key"));
+            assertTrue(ProviderCatalogRepository.saveOpenAiCompatibleCatalog(
+                    context, newBase, ProviderCatalogRepository.parseOpenAiCompatible(MODELS)));
+            Outcome worker = new Outcome();
+            AssistantClient.send(context, item.prompt, item.screenText, List.of(), List.of(),
+                    item.selection, false, "", KeptContext.Prepared.NONE, () -> false,
+                    AssistantClient.Routing.of(item), worker);
+            assertTrue(worker.finished.await(3, TimeUnit.SECONDS));
+            assertEquals(OpenAiCompatibleClient.ENDPOINT_CHANGED, worker.error);
+            assertNull(worker.reply);
+
+            Outcome transport = new Outcome();
+            OpenAiCompatibleClient.send(context, AiRequest.builder().prompt(item.prompt)
+                    .selection(item.selection).compatibleBaseUrl(BASE_URL).build(), transport);
+            assertTrue(transport.finished.await(3, TimeUnit.SECONDS));
+            assertEquals(OpenAiCompatibleClient.ENDPOINT_CHANGED, transport.error);
+            assertThrows(SocketTimeoutException.class, () -> {
+                try (Socket ignored = endpointB.accept()) {}
+            });
+        }
+    }
+
+    @Test public void refreshClearsMissingDefaultsAndKeepsExistingChatSelections() throws Exception {
+        assertTrue(SecureStore.saveOpenAiCompatibleConnection(context, BASE_URL, SECRET));
+        assertTrue(ProviderCatalogRepository.saveOpenAiCompatibleCatalog(
+                context, BASE_URL, ProviderCatalogRepository.parseOpenAiCompatible(MODELS)));
+        AiSelection previous = selection(AiStrength.HIGH);
+        AiSelections.setGlobalDefault(context, previous);
+        ConversationStore.save(context, "existing-chat",
+                List.of(new AssistantClient.History("user", "Explain tides.")));
+        AiSelections.setForConversation(context, "existing-chat", previous);
+        assertEquals(previous, AiSelections.globalDefault(context));
+
+        String newBase = "https://elsewhere.example/v1";
+        assertTrue(SecureStore.saveOpenAiCompatibleConnection(context, newBase, SECRET));
+        assertTrue(ProviderCatalogRepository.saveOpenAiCompatibleCatalog(context, newBase,
+                ProviderCatalogRepository.parseOpenAiCompatible("{\"data\":[{\"id\":\"b-vision\"}]}")));
+        AiSelection fallback = AiSelection.of(ID, "b-vision", AiStrength.NONE);
+        assertEquals(fallback, ModelLibraryStore.providerDefault(context, ID));
+        assertEquals(fallback, AiSelections.globalDefault(context));
+        assertEquals(previous, AiSelections.forConversation(context, "existing-chat"));
+    }
+
+    @Test public void incompleteEventNeverDeliversActions() throws Exception {
+        assertIncompleteStream(event("response.incomplete", "id", "response_1"));
+    }
+
+    @Test public void eofWithoutCompletionNeverDeliversActions() throws Exception {
+        assertIncompleteStream("");
+    }
+
+    private void assertIncompleteStream(String terminal) throws Exception {
+        String action = """
+                {"text":"Set the timer?","actions":[{"type":"SET_TIMER","params":{"seconds":60}}]}
+                """.trim();
+        Outcome outcome = runStream("text/event-stream",
+                event("response.output_text.delta", "delta", action) + terminal);
+        assertNull(outcome.reply);
+        assertNotNull(outcome.error);
+        assertTrue(outcome.error.contains("ended before it was complete"));
+    }
+
+    @Test public void sseErrorsDoNotExposeProviderControlledMessages() throws Exception {
+        String events = "data: " + new JSONObject().put("type", "response.failed")
+                .put("response", new JSONObject().put("error", new JSONObject()
+                        .put("message", SECRET).put("code", SECRET))) + "\n\n";
+        for (String fixture : List.of(events, event("error", "message", SECRET))) {
+            ResponsesProtocol.StreamFailure failure = assertThrows(ResponsesProtocol.StreamFailure.class,
+                    () -> ResponsesProtocol.readCompatibleSse(
+                            new ByteArrayInputStream(fixture.getBytes(StandardCharsets.UTF_8)),
+                            new Outcome(), false, () -> false));
+            assertFalse(failure.toString().contains(SECRET));
+            Outcome outcome = runStream("text/event-stream", fixture);
+            assertEquals(failure.getMessage(), outcome.error);
+            assertNull(outcome.reply);
+        }
+    }
+
+    @Test public void successfulHttpStatusWithNonSseBodyNamesTheBaseUrl() throws Exception {
+        for (String type : List.of("text/html; charset=utf-8", "application/json")) {
+            Outcome outcome = runStream(type, "{\"status\":\"ok\"}");
+            assertNull(outcome.reply);
+            assertEquals("The endpoint did not return a Responses event stream. Check the Base URL.",
+                    outcome.error);
+        }
+    }
+
+    @Test public void cancellingDisconnectsAStreamBlockedAfterHeaders() throws Exception {
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch disconnected = new CountDownLatch(1);
+        Thread canceller = Thread.currentThread();
+        FixtureHttp http = new FixtureHttp("text/event-stream", "") {
+            @Override public InputStream getInputStream() {
+                return new InputStream() {
+                    @Override public int read() throws IOException {
+                        reading.countDown();
+                        try {
+                            disconnected.await();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new IOException(e);
+                        }
+                        throw new IOException("Disconnected");
+                    }
+                };
+            }
+
+            @Override public void disconnect() {
+                if (Thread.currentThread() == canceller) disconnected.countDown();
+            }
+        };
+        CancellationSignal signal = new CancellationSignal();
+        AiRequest request = AiRequest.builder().selection(selection(AiStrength.NONE))
+                .cancellationSignal(signal).build();
+        Outcome outcome = new Outcome();
+        FutureTask<Void> task = new FutureTask<>(() -> {
+            OpenAiCompatibleClient.sendResponse(http, new JSONObject(), request, false, outcome);
+            return null;
+        });
+        Thread sender = new Thread(task, "compatible-stream-test");
+        sender.start();
+        try {
+            assertTrue(reading.await(3, TimeUnit.SECONDS));
+            signal.cancel();
+            task.get(3, TimeUnit.SECONDS);
+            assertNull(outcome.reply);
+            assertNull(outcome.error);
+        } finally {
+            disconnected.countDown();
+            sender.join(3000);
+        }
+    }
+
+    private Outcome runStream(String type, String events) throws Exception {
+        Outcome outcome = new Outcome();
+        OpenAiCompatibleClient.sendResponse(new FixtureHttp(type, events), new JSONObject(),
+                AiRequest.builder().selection(selection(AiStrength.NONE)).build(), false, outcome);
+        return outcome;
+    }
+
+    private static class Outcome implements AssistantClient.Callback {
+        final CountDownLatch finished = new CountDownLatch(1);
+        AssistantReply reply;
+        String error;
+
+        @Override public void onSuccess(AssistantReply value) { reply = value; finished.countDown(); }
+        @Override public void onError(String value) { error = value; finished.countDown(); }
+    }
+
+    private static class FixtureHttp extends HttpURLConnection {
+        private final String type;
+        private final InputStream input;
+
+        FixtureHttp(String type, String body) throws Exception {
+            super(new URL(BASE_URL));
+            this.type = type;
+            input = new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override public void connect() {}
+        @Override public void disconnect() {}
+        @Override public boolean usingProxy() { return false; }
+        @Override public int getResponseCode() { return HTTP_OK; }
+        @Override public String getContentType() { return type; }
+        @Override public OutputStream getOutputStream() { return new ByteArrayOutputStream(); }
+        @Override public InputStream getInputStream() { return input; }
     }
 
     @Test public void parseAndCacheModelsWithoutGuessingCapabilities() throws Exception {

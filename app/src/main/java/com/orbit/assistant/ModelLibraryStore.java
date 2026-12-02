@@ -89,6 +89,18 @@ public final class ModelLibraryStore {
         } catch (Exception ignored) {}
     }
 
+    static synchronized void clearUnavailableProviderDefault(Context c, String provider) {
+        try {
+            JSONObject all = new JSONObject(Prefs.get(c).getString(Prefs.AI_PROVIDER_DEFAULTS, "{}"));
+            AiSelection stored = AiSelection.decode(all.optString(provider, ""));
+            if (stored == null) return;
+            AiModelSpec model = OrbitModelCatalog.spec(provider, stored.model);
+            if (model != null && model.selectable()) return;
+            all.remove(provider);
+            Prefs.get(c).edit().putString(Prefs.AI_PROVIDER_DEFAULTS, all.toString()).apply();
+        } catch (org.json.JSONException ignored) {}
+    }
+
     public static synchronized AiSelection providerDefault(Context c, String provider) {
         try {
             JSONObject all = new JSONObject(Prefs.get(c).getString(Prefs.AI_PROVIDER_DEFAULTS, "{}"));

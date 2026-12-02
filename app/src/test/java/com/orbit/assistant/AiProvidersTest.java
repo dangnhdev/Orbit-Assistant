@@ -133,9 +133,7 @@ public final class AiProvidersTest {
 
         error.set(null);
         AiProviders.byId(Prefs.PROVIDER_LOCAL).send(context, request, callback);
-        assertNotNull(error.get());
-        assertTrue("Orbit Local without its model must say so, got: " + error.get(),
-                error.get().contains("not installed"));
+        assertEquals(OrbitDistribution.FORK_LOCAL_UNAVAILABLE, error.get());
 
         error.set(null);
         AiProviders.byId(Prefs.PROVIDER_RELAY).send(context, request, callback);

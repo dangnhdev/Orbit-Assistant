@@ -35,7 +35,7 @@ import java.io.FileOutputStream;
  * Android actually receives.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {29, 35})
+@Config(sdk = {29, 35}, shadows = DistributionBoundaryTest.ReleaseOrbitLocal.class)
 public final class ComponentInstallHandoffTest {
 
     private Activity activity;

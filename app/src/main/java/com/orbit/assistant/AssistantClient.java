@@ -2,6 +2,7 @@ package com.orbit.assistant;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.os.CancellationSignal;
 
 import java.util.List;
 
@@ -359,15 +360,24 @@ public final class AssistantClient {
 
         final boolean auto;
         final String error;
+        final String compatibleBaseUrl;
 
         Routing(boolean auto, String error) {
+            this(auto, error, null);
+        }
+
+        private Routing(boolean auto, String error, String compatibleBaseUrl) {
             this.auto = auto;
             this.error = error == null ? "" : error;
+            this.compatibleBaseUrl = compatibleBaseUrl;
         }
 
         static Routing of(PendingRequestStore.Item item) {
-            if (item == null || item.route == null) return EXPLICIT;
-            return new Routing(true, item.route.error);
+            if (item == null) return EXPLICIT;
+            if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(item.selection.provider)) {
+                return new Routing(false, "", item.compatibleBaseUrl);
+            }
+            return item.route == null ? EXPLICIT : new Routing(true, item.route.error);
         }
     }
 
@@ -378,6 +388,15 @@ public final class AssistantClient {
                      KeptContext.Prepared kept,
                      java.util.function.BooleanSupplier cancelled, Routing routing,
                      Callback callback) {
+        send(context, prompt, screenText, images, history, selection, explicitAttachment,
+                trustedTaskContext, kept, cancelled, routing, null, callback);
+    }
+
+    static void send(Context context, String prompt, String screenText, List<Bitmap> images,
+                     List<History> history, AiSelection selection, boolean explicitAttachment,
+                     String trustedTaskContext, KeptContext.Prepared kept,
+                     java.util.function.BooleanSupplier cancelled, Routing routing,
+                     CancellationSignal cancellationSignal, Callback callback) {
         // Every answer in Orbit leaves through this callback - the deterministic routers below,
         // Orbit Local, and whichever cloud provider is active - so this is where the reply's prose
         // is checked against what has actually been done. A protected dial that is about to be put
@@ -471,7 +490,7 @@ public final class AssistantClient {
         final Runnable continueToProvider = () -> sendToProvider(context, prompt, screenText,
                 requestImages, history, selection, explicitAttachment, trustedTaskContext,
                 kept,
-                cancelled, resolvedNotificationContext, routing, cb);
+                cancelled, resolvedNotificationContext, routing, cancellationSignal, cb);
 
         // The last stop before the network. When Orbit Local's action model is installed and
         // enabled, and the message already reads as an instruction about something Orbit can
@@ -499,7 +518,8 @@ public final class AssistantClient {
                                        String trustedTaskContext,
                                        KeptContext.Prepared kept,
                                        java.util.function.BooleanSupplier cancelled,
-                                       String notificationContext, Routing routing, Callback cb) {
+                                       String notificationContext, Routing routing,
+                                       CancellationSignal cancellationSignal, Callback cb) {
         final Bitmap screenshot = images == null || images.isEmpty() ? null : images.get(0);
         final MemoryStore.Selection memorySelection =
                 MemoryStore.select(context, prompt, screenText, history);
@@ -521,6 +541,12 @@ public final class AssistantClient {
             return;
         }
         boolean compatible = Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(resolved.provider);
+        String compatibleBaseUrl = routing == null ? null : routing.compatibleBaseUrl;
+        if (compatibleBaseUrl != null && (compatibleBaseUrl.isEmpty()
+                || !compatibleBaseUrl.equals(Prefs.openAiCompatibleBaseUrl(context)))) {
+            cb.onError(OpenAiCompatibleClient.ENDPOINT_CHANGED);
+            return;
+        }
         if (compatible && AiProviders.byId(resolved.provider).status(context) != AiProvider.Status.READY) {
             cb.onError(OpenAiCompatibleProvider.SETUP_ERROR);
             return;
@@ -577,6 +603,8 @@ public final class AssistantClient {
                 .trustedTaskContext(trustedTaskContext)
                 .keptContext(kept)
                 .cancelled(cancelled)
+                .cancellationSignal(cancellationSignal)
+                .compatibleBaseUrl(compatibleBaseUrl)
                 .thinkingUpdates(thinkingUpdates)
                 .build();
         AiProviders.forSelection(context, resolved).send(context, request, responseCallback);

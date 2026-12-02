@@ -1,6 +1,7 @@
 package com.orbit.assistant;
 
 import android.content.Context;
+import android.os.CancellationSignal;
 
 import org.json.JSONObject;
 
@@ -18,6 +19,7 @@ final class OpenAiCompatibleClient {
     static final String MODELS_PATH = "/models";
     static final String RESPONSES_PATH = "/responses";
     private static final String FAILURE = "OpenAI-compatible request failed.";
+    static final String ENDPOINT_CHANGED = "The OpenAI-compatible endpoint changed before this request could run.";
     static final String KEY_REJECTED = "The saved OpenAI-compatible API key was rejected.";
 
     private OpenAiCompatibleClient() {}
@@ -51,15 +53,6 @@ final class OpenAiCompatibleClient {
     }
 
     static void send(Context context, AiRequest request, AssistantClient.Callback callback) {
-        SecureStore.OpenAiCompatibleConnection connection = SecureStore.openAiCompatibleConnection(context);
-        if (connection == null) {
-            callback.onError(OpenAiCompatibleProvider.SETUP_ERROR);
-            return;
-        }
-        if (!hasModel(request.selection)) {
-            callback.onError("Choose an available OpenAI-compatible model first.");
-            return;
-        }
         Context app = context.getApplicationContext();
         EXEC.execute(() -> {
             try {
@@ -71,20 +64,47 @@ final class OpenAiCompatibleClient {
                 boolean summary = request.thinkingUpdates
                         && request.selection.strength != null && request.selection.strength != AiStrength.NONE;
                 JSONObject body = requestBody(app, request, summary, search, force, null);
-                ResponsesProtocol.SseResult stream = stream(connection, body, request.thinkingUpdates,
-                        request.cancelled, callback, request.selection.model);
-                if (request.cancelled.getAsBoolean()) return;
-                if (stream.output.trim().isEmpty()) {
-                    callback.onError("OpenAI-compatible endpoint returned no assistant text.");
+                SecureStore.OpenAiCompatibleConnection connection = SecureStore.openAiCompatibleConnection(app);
+                if (request.compatibleBaseUrl != null && (request.compatibleBaseUrl.isEmpty()
+                        || !request.compatibleBaseUrl.equals(connection == null
+                                ? Prefs.openAiCompatibleBaseUrl(app) : connection.baseUrl))) {
+                    callback.onError(ENDPOINT_CHANGED);
                     return;
                 }
-                AssistantReply reply = ChatGptClient.parseReply(stream.output, search, stream.sourceUrl);
-                callback.onSuccess(reply.withSourceUrls(stream.sourceUrls)
-                        .withDetails(ResponseDetails.sentWith(request.selection)));
+                if (connection == null) {
+                    callback.onError(OpenAiCompatibleProvider.SETUP_ERROR);
+                    return;
+                }
+                if (!hasModel(request.selection)) {
+                    callback.onError("Choose an available OpenAI-compatible model first.");
+                    return;
+                }
+                sendResponse(open(connection, RESPONSES_PATH, "text/event-stream"),
+                        body, request, search, callback);
             } catch (Exception failure) {
                 if (!request.cancelled.getAsBoolean()) callback.onError(errorMessage(failure));
             }
         });
+    }
+
+    static void sendResponse(HttpURLConnection http, JSONObject body, AiRequest request,
+                             boolean search, AssistantClient.Callback callback) {
+        BooleanSupplier cancelled = () -> request.cancelled.getAsBoolean()
+                || (request.cancellationSignal != null && request.cancellationSignal.isCanceled());
+        try {
+            ResponsesProtocol.SseResult stream = stream(http, body, request.thinkingUpdates,
+                    cancelled, request.cancellationSignal, callback, request.selection.model);
+            if (cancelled.getAsBoolean()) return;
+            if (stream.output.trim().isEmpty()) {
+                callback.onError("OpenAI-compatible endpoint returned no assistant text.");
+                return;
+            }
+            AssistantReply reply = ChatGptClient.parseReply(stream.output, search, stream.sourceUrl);
+            callback.onSuccess(reply.withSourceUrls(stream.sourceUrls)
+                    .withDetails(ResponseDetails.sentWith(request.selection)));
+        } catch (Exception failure) {
+            if (!cancelled.getAsBoolean()) callback.onError(errorMessage(failure));
+        }
     }
 
     static void complete(Context context, String instructions, String prompt, AiSelection selection,
@@ -102,7 +122,8 @@ final class OpenAiCompatibleClient {
         EXEC.execute(() -> {
             try {
                 JSONObject body = ResponsesProtocol.completionBody(instructions, prompt, sent);
-                ResponsesProtocol.SseResult stream = stream(connection, body, false, () -> false,
+                HttpURLConnection http = open(connection, RESPONSES_PATH, "text/event-stream");
+                ResponsesProtocol.SseResult stream = stream(http, body, false, () -> false, null,
                         new AssistantClient.Callback() {
                             @Override public void onSuccess(AssistantReply reply) {}
                             @Override public void onError(String message) {}
@@ -124,10 +145,9 @@ final class OpenAiCompatibleClient {
         return model != null && model.selectable();
     }
 
-    private static ResponsesProtocol.SseResult stream(SecureStore.OpenAiCompatibleConnection connection,
-            JSONObject body, boolean thinkingUpdates, BooleanSupplier cancelled,
+    private static ResponsesProtocol.SseResult stream(HttpURLConnection http, JSONObject body,
+            boolean thinkingUpdates, BooleanSupplier cancelled, CancellationSignal cancellationSignal,
             AssistantClient.Callback callback, String model) throws Exception {
-        HttpURLConnection http = open(connection, RESPONSES_PATH, "text/event-stream");
         try {
             http.setRequestMethod("POST");
             http.setReadTimeout(180_000);
@@ -135,18 +155,27 @@ final class OpenAiCompatibleClient {
             http.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             http.setFixedLengthStreamingMode(bytes.length);
+            if (cancellationSignal != null) cancellationSignal.setOnCancelListener(http::disconnect);
+            if (cancelled.getAsBoolean()) throw new android.os.OperationCanceledException();
             try (OutputStream out = http.getOutputStream()) { out.write(bytes); }
             int code = http.getResponseCode();
             if (code < 200 || code >= 300) throw new HttpFailure(code);
+            String type = http.getContentType();
+            if (type == null || !"text/event-stream".equalsIgnoreCase(type.split(";", 2)[0].trim())) {
+                throw new ResponsesProtocol.StreamFailure(
+                        "The endpoint did not return a Responses event stream. Check the Base URL.");
+            }
             if (thinkingUpdates) callback.onThinking(ThinkingUpdate.modelReasoning(model));
-            return ResponsesProtocol.readSse(http.getInputStream(), callback,
-                    thinkingUpdates, true, cancelled, FAILURE);
+            return ResponsesProtocol.readCompatibleSse(http.getInputStream(), callback,
+                    thinkingUpdates, cancelled);
         } finally {
+            if (cancellationSignal != null) cancellationSignal.setOnCancelListener(null);
             http.disconnect();
         }
     }
 
     private static String errorMessage(Exception failure) {
+        if (failure instanceof ResponsesProtocol.StreamFailure) return failure.getMessage();
         if (!(failure instanceof HttpFailure)) return FAILURE + " Check the connection and try again.";
         int code = ((HttpFailure) failure).code;
         if (code == 401 || code == 403) return KEY_REJECTED;

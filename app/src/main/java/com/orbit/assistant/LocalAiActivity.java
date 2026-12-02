@@ -582,8 +582,14 @@ public final class LocalAiActivity extends Activity {
         return card;
     }
 
+    static String unavailableMessage() {
+        return OrbitDistribution.isPlay() ? PLAY_UNAVAILABLE : OrbitDistribution.FORK_LOCAL_UNAVAILABLE;
+    }
+
     private String componentDetails(OrbitLocalComponent.State state) {
-        if (!OrbitDistribution.supportsOrbitLocal()) return playComponentDetails(state);
+        if (!OrbitDistribution.supportsOrbitLocal()) {
+            return OrbitDistribution.isPlay() ? playComponentDetails(state) : unavailableMessage();
+        }
         String size = componentSizeText();
         switch (state) {
             case INSTALLED:
@@ -634,8 +640,7 @@ public final class LocalAiActivity extends Activity {
             return;
         }
         if (!OrbitDistribution.supportsOrbitLocal()) {
-            // Nothing to set up or update in the Play edition; see playComponentDetails. Only a
-            // component that is actually present can be removed, through Android's own flow.
+            // A component that is actually present can still be removed through Android's own flow.
             if (state == OrbitLocalComponent.State.UNTRUSTED) {
                 Button remove = dangerButton("Remove untrusted component");
                 remove.setOnClickListener(v -> removeOrbitLocal(SCOPE_COMPONENT));
@@ -917,7 +922,7 @@ public final class LocalAiActivity extends Activity {
         String size = LocalModelStore.formatBytes(LocalModelStore.MODEL_SIZE_BYTES);
         if (!componentReady) {
             String base = "Local AI model · about " + size;
-            if (!OrbitDistribution.installsOrbitLocalComponent()) return base + "\n" + PLAY_UNAVAILABLE;
+            if (!OrbitDistribution.installsOrbitLocalComponent()) return base + "\n" + unavailableMessage();
             if (LocalModelStore.hasLegacyModel(this)) {
                 return base + "\nYou already have this model on the phone. Install the Orbit Local "
                         + "component and Orbit can move it across instead of downloading it again.";
@@ -1265,7 +1270,7 @@ public final class LocalAiActivity extends Activity {
         if (!componentReady) {
             if (!OrbitDistribution.installsOrbitLocalComponent()) {
                 return "Lets Orbit Local understand phone commands it has no exact wording for, entirely "
-                        + "on the device. " + PLAY_UNAVAILABLE;
+                        + "on the device. " + unavailableMessage();
             }
             return "Lets Orbit Local understand phone commands it has no exact wording for, entirely "
                     + "on the device. Install the Orbit Local component first.";

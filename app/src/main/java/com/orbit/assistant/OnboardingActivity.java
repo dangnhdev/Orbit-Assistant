@@ -409,7 +409,7 @@ public final class OnboardingActivity extends Activity {
         if (!supported) return card;
         if (!ready && !OrbitDistribution.installsOrbitLocalComponent()) {
             // A setup button here would lead to a screen that cannot set anything up.
-            TextView unavailable = UiKit.text(this, LocalAiActivity.PLAY_UNAVAILABLE,
+            TextView unavailable = UiKit.text(this, LocalAiActivity.unavailableMessage(),
                     12, UiKit.MUTED, false);
             unavailable.setLineSpacing(0, 1.12f);
             card.addView(unavailable);
