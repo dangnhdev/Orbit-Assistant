@@ -292,6 +292,52 @@ public final class OpenAiCompatibleTest {
         }
     }
 
+    @Test public void absentOrEmptyContentTypeAcceptsAnEventStream() throws Exception {
+        String events = event("response.output_text.delta", "delta", "Hello.")
+                + event("response.completed", "id", "response_1");
+        for (String type : new String[] {null, "", "  "}) {
+            for (String prefix : List.of("", "event: response.output_text.delta\r\n")) {
+                Outcome outcome = runStream(type, "\r\n\n" + prefix + events);
+                assertNull(outcome.error);
+                assertNotNull(outcome.reply);
+                assertEquals("Hello.", outcome.reply.text);
+            }
+        }
+    }
+
+    @Test public void absentOrEmptyContentTypeWithHtmlNamesTheBaseUrl() throws Exception {
+        for (String type : new String[] {null, "", "  "}) {
+            Outcome outcome = runStream(type, "\n<html><body>Wrong endpoint</body></html>");
+            assertNull(outcome.reply);
+            assertEquals("The endpoint did not return a Responses event stream. Check the Base URL.",
+                    outcome.error);
+        }
+    }
+
+    @Test public void cancellingAsTheOutputStreamOpensSkipsTheBodyAndHeaders() throws Exception {
+        CancellationSignal signal = new CancellationSignal();
+        ByteArrayOutputStream sent = new ByteArrayOutputStream();
+        FixtureHttp http = new FixtureHttp("text/event-stream", "") {
+            @Override public OutputStream getOutputStream() {
+                signal.cancel();
+                return sent;
+            }
+
+            @Override public int getResponseCode() {
+                assertEquals("Request body sent after Stop", 0, sent.size());
+                throw new AssertionError("Waited for response headers after Stop");
+            }
+        };
+        AiRequest request = AiRequest.builder().selection(selection(AiStrength.NONE))
+                .cancellationSignal(signal).build();
+        Outcome outcome = new Outcome();
+        OpenAiCompatibleClient.sendResponse(http, new JSONObject(), request, false, outcome);
+        assertTrue(signal.isCanceled());
+        assertEquals(0, sent.size());
+        assertNull(outcome.reply);
+        assertNull(outcome.error);
+    }
+
     @Test public void cancellingDisconnectsAStreamBlockedAfterHeaders() throws Exception {
         CountDownLatch reading = new CountDownLatch(1);
         CountDownLatch disconnected = new CountDownLatch(1);
@@ -368,7 +414,9 @@ public final class OpenAiCompatibleTest {
         @Override public void disconnect() {}
         @Override public boolean usingProxy() { return false; }
         @Override public int getResponseCode() { return HTTP_OK; }
-        @Override public String getContentType() { return type; }
+        @Override public String getHeaderField(String name) {
+            return "Content-Type".equalsIgnoreCase(name) ? type : null;
+        }
         @Override public OutputStream getOutputStream() { return new ByteArrayOutputStream(); }
         @Override public InputStream getInputStream() { return input; }
     }

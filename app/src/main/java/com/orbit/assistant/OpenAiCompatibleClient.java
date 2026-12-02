@@ -2,9 +2,13 @@ package com.orbit.assistant;
 
 import android.content.Context;
 import android.os.CancellationSignal;
+import android.os.OperationCanceledException;
 
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -19,6 +23,8 @@ final class OpenAiCompatibleClient {
     static final String MODELS_PATH = "/models";
     static final String RESPONSES_PATH = "/responses";
     private static final String FAILURE = "OpenAI-compatible request failed.";
+    private static final String NOT_EVENT_STREAM =
+            "The endpoint did not return a Responses event stream. Check the Base URL.";
     static final String ENDPOINT_CHANGED = "The OpenAI-compatible endpoint changed before this request could run.";
     static final String KEY_REJECTED = "The saved OpenAI-compatible API key was rejected.";
 
@@ -156,22 +162,54 @@ final class OpenAiCompatibleClient {
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             http.setFixedLengthStreamingMode(bytes.length);
             if (cancellationSignal != null) cancellationSignal.setOnCancelListener(http::disconnect);
-            if (cancelled.getAsBoolean()) throw new android.os.OperationCanceledException();
-            try (OutputStream out = http.getOutputStream()) { out.write(bytes); }
+            if (cancelled.getAsBoolean()) throw new OperationCanceledException();
+            try (OutputStream out = http.getOutputStream()) {
+                if (cancelled.getAsBoolean()) throw new OperationCanceledException();
+                out.write(bytes);
+            }
+            if (cancelled.getAsBoolean()) throw new OperationCanceledException();
             int code = http.getResponseCode();
             if (code < 200 || code >= 300) throw new HttpFailure(code);
-            String type = http.getContentType();
-            if (type == null || !"text/event-stream".equalsIgnoreCase(type.split(";", 2)[0].trim())) {
-                throw new ResponsesProtocol.StreamFailure(
-                        "The endpoint did not return a Responses event stream. Check the Base URL.");
+            String type = http.getHeaderField("Content-Type");
+            boolean missingType = type == null || type.trim().isEmpty();
+            if (!missingType && !"text/event-stream".equalsIgnoreCase(type.split(";", 2)[0].trim())) {
+                throw new ResponsesProtocol.StreamFailure(NOT_EVENT_STREAM);
+            }
+            InputStream input = http.getInputStream();
+            if (missingType) {
+                BufferedInputStream buffered = new BufferedInputStream(input);
+                if (!startsWithSseField(buffered, cancelled)) {
+                    throw new ResponsesProtocol.StreamFailure(NOT_EVENT_STREAM);
+                }
+                input = buffered;
             }
             if (thinkingUpdates) callback.onThinking(ThinkingUpdate.modelReasoning(model));
-            return ResponsesProtocol.readCompatibleSse(http.getInputStream(), callback,
-                    thinkingUpdates, cancelled);
+            return ResponsesProtocol.readCompatibleSse(input, callback, thinkingUpdates, cancelled);
         } finally {
             if (cancellationSignal != null) cancellationSignal.setOnCancelListener(null);
             http.disconnect();
         }
+    }
+
+    private static boolean startsWithSseField(BufferedInputStream input, BooleanSupplier cancelled)
+            throws IOException {
+        int first;
+        do {
+            if (cancelled.getAsBoolean()) throw new OperationCanceledException();
+            // Blank lines carry no events. Keep the first field available for the parser.
+            input.mark("event:".length());
+            first = input.read();
+        } while (first == '\r' || first == '\n');
+
+        String suffix;
+        if (first == 'd') suffix = "ata:";
+        else if (first == 'e') suffix = "vent:";
+        else return false;
+        for (int i = 0; i < suffix.length(); i++) {
+            if (input.read() != suffix.charAt(i)) return false;
+        }
+        input.reset();
+        return true;
     }
 
     private static String errorMessage(Exception failure) {
