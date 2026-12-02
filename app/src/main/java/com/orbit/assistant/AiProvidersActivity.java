@@ -83,7 +83,7 @@ public final class AiProvidersActivity extends Activity {
         ProviderCatalogRepository.loadCached(this);
         OpenRouterAuth.attach(openRouterListener);
         for (String provider : new String[]{Prefs.PROVIDER_ANTHROPIC, Prefs.PROVIDER_XAI,
-                Prefs.PROVIDER_OPENROUTER}) {
+                Prefs.PROVIDER_OPENROUTER, Prefs.PROVIDER_OPENAI_COMPATIBLE}) {
             ProviderCatalogRepository.refreshIfStale(this, provider, (changed, error) -> {
                 if (changed) runOnUiThread(this::refreshCards);
             });
@@ -280,6 +280,7 @@ public final class AiProvidersActivity extends Activity {
         List<String> labels = actionLabels(provider.id(), status, active);
         boolean first = true;
         for (String label : labels) {
+            if (ACTION_USE.equals(label) && !provider.selectable(this)) continue;
             boolean primary = ACTION_USE.equals(label) || ACTION_OPENROUTER_SIGN_IN.equals(label)
                     || (ACTION_SET_UP.equals(label) && status != AiProvider.Status.COMING_SOON);
             View action;
@@ -386,6 +387,10 @@ public final class AiProvidersActivity extends Activity {
         if (Prefs.PROVIDER_OPENROUTER.equals(id)) {
             if (SecureStore.hasOpenRouterKey(this)) showOpenRouterManage();
             else startOpenRouterSignIn();
+            return;
+        }
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(id)) {
+            showOpenAiCompatibleSetup();
             return;
         }
         if (Prefs.PROVIDER_ANTHROPIC.equals(id) || Prefs.PROVIDER_XAI.equals(id)) {
@@ -577,6 +582,79 @@ public final class AiProvidersActivity extends Activity {
                 .create();
         UiKit.styleOrbitDialog(dialog, this, false);
         dialog.show();
+    }
+
+    private void showOpenAiCompatibleSetup() {
+        String originalUrl = Prefs.openAiCompatibleBaseUrl(this);
+        boolean saved = SecureStore.openAiCompatibleConnection(this) != null;
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiKit.dp(this, 22);
+        fields.setPadding(pad, UiKit.dp(this, 8), pad, 0);
+
+        EditText baseUrl = connectionField(fields, "Base URL",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        baseUrl.setText(originalUrl);
+        EditText key = connectionField(fields, "API key",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        key.setSaveEnabled(false);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(OpenAiCompatibleProvider.NAME)
+                .setView(fields)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save and check", null);
+        if (saved) builder.setNeutralButton("Remove key", (dialog, which) -> {
+            SecureStore.clearOpenAiCompatibleKey(this);
+            refreshCards();
+        });
+        AlertDialog dialog = builder.create();
+        UiKit.styleOrbitDialog(dialog, this, false);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String normalized = Prefs.normalizeOpenAiCompatibleBaseUrl(baseUrl.getText().toString());
+            if (normalized.isEmpty()) {
+                baseUrl.setError("Enter a valid HTTPS Base URL.");
+                return;
+            }
+            String enteredKey = key.getText().toString().trim();
+            if (enteredKey.isEmpty()) {
+                SecureStore.OpenAiCompatibleConnection current = SecureStore.openAiCompatibleConnection(this);
+                if (current == null || !normalized.equals(current.baseUrl)) {
+                    key.setError("Enter an API key for this Base URL.");
+                    return;
+                }
+            } else if (!SecureStore.saveOpenAiCompatibleConnection(this, normalized, enteredKey)) {
+                key.setError("Could not store the key securely.");
+                return;
+            }
+            key.getText().clear();
+            dialog.dismiss();
+            ProviderCatalogRepository.loadCached(this);
+            refreshCards();
+            ProviderCatalogRepository.refreshAsync(this, Prefs.PROVIDER_OPENAI_COMPATIBLE,
+                    (changed, error) -> runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(this, error.isEmpty() ? "Model list refreshed" : error,
+                                error.isEmpty() ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+                        refreshCards();
+                    }));
+        });
+    }
+
+    private EditText connectionField(LinearLayout fields, String label, int type) {
+        EditText field = new EditText(this);
+        field.setHint(label);
+        field.setInputType(type);
+        field.setTextColor(UiKit.TEXT);
+        field.setHintTextColor(UiKit.MUTED);
+        field.setBackgroundTintList(ColorStateList.valueOf(UiKit.accent(this)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = UiKit.dp(this, 10);
+        fields.addView(field, params);
+        return field;
     }
 
     private void showApiKeySetup(String provider) {

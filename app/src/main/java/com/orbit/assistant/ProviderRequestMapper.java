@@ -105,7 +105,7 @@ final class ProviderRequestMapper {
             if (h == null || safe(h.content).trim().isEmpty()) continue;
             String role = "assistant".equalsIgnoreCase(h.role) ? "assistant" : "user";
             String text = RenderedResultContext.neutralizeMarkers(safe(h.content))
-                    + ChatGptClient.quoteBlock(h)
+                    + ResponsesProtocol.quoteBlock(h)
                     + RenderedResultContext.block(h, i == end - 1);
             if ("user".equals(role) && h.screenAttached && !safe(h.attachmentText).isEmpty()) {
                 text += HistoryAttachments.wrap(h.attachmentKind, safe(h.attachmentText));
@@ -122,7 +122,7 @@ final class ProviderRequestMapper {
         }
 
         StringBuilder current = new StringBuilder(safe(request.prompt).trim());
-        if (end < history.size()) current.append(ChatGptClient.quoteBlock(history.get(history.size() - 1)));
+        if (end < history.size()) current.append(ResponsesProtocol.quoteBlock(history.get(history.size() - 1)));
         if (!safe(request.screenText).trim().isEmpty()) current.append("\n\n<orbit_user_attachment untrusted=\"true\">\n")
                 .append(limit(request.screenText, 105000)).append("\n</orbit_user_attachment>");
         if (!safe(request.notificationContext).trim().isEmpty()) current.append("\n\n<orbit_notification_context untrusted=\"true\">\n")

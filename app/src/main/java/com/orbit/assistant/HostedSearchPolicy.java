@@ -82,11 +82,12 @@ public final class HostedSearchPolicy {
         // Explicit "open a browser" intent keeps the external WEB_SEARCH action and is not offered
         // the hosted tool at all, so there is nothing here to require.
         if (!ChatGptClient.shouldOfferHostedWebSearch(prompt)) return false;
-        // A user who has turned Rich Answers off has asked not to be given sourced pictures, and
-        // must not be given slower answers to buy them.
-        if (!RichAnswerCoordinator.enabled(context)) return false;
-        if (!available(context)) return false;
-        return RichAnswerRelevance.intentFor(prompt, "") == RichAnswerTrace.Intent.STRONG_VISUAL;
+        return available(context) && visualSearchRequested(context, prompt);
+    }
+
+    static boolean visualSearchRequested(Context context, String prompt) {
+        return RichAnswerCoordinator.enabled(context)
+                && RichAnswerRelevance.intentFor(prompt, "") == RichAnswerTrace.Intent.STRONG_VISUAL;
     }
 
     /**

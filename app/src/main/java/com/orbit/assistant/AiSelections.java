@@ -55,10 +55,11 @@ public final class AiSelections {
 
     // ---- validation ----------------------------------------------------------------------------
 
-    /** Providers a selection may name: any provider with a model list. Others become ChatGPT. */
+    /** A dynamic provider remains valid while its model list is unavailable. */
     static String normalizeProvider(String provider) {
         String p = Prefs.normalizeProvider(provider);
-        return OrbitModelCatalog.modelsFor(p).isEmpty() ? Prefs.PROVIDER_CHATGPT : p;
+        return OrbitModelCatalog.modelsFor(p).isEmpty() && !OrbitModelCatalog.isDynamicProvider(p)
+                ? Prefs.PROVIDER_CHATGPT : p;
     }
 
     /**
@@ -77,6 +78,7 @@ public final class AiSelections {
         if (raw.isAuto()) return AiSelection.AUTO;
         String provider = normalizeProvider(raw.provider);
         AiModelSpec spec = OrbitModelCatalog.spec(provider, raw.model);
+        if (spec == null && Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(provider)) return raw;
         if (spec == null) spec = OrbitModelCatalog.spec(provider, OrbitModelCatalog.successorOf(raw.model));
         if (spec == null && OrbitModelCatalog.isDynamicProvider(provider)) {
             return AiSelection.of(provider, raw.model, null);
@@ -93,6 +95,7 @@ public final class AiSelections {
     /** The selection after the user picks a provider: that provider's first model, at its default. */
     public static AiSelection withProvider(AiSelection current, String provider) {
         AiModelSpec spec = OrbitModelCatalog.defaultModel(normalizeProvider(provider));
+        if (spec == null) return current == null ? FALLBACK : resolve(current);
         AiStrength keep = current == null ? null : current.strength;
         return resolve(AiSelection.of(provider, spec.id, keep));
     }
@@ -101,6 +104,10 @@ public final class AiSelections {
     public static AiSelection withProvider(Context c, AiSelection current, String provider) {
         String normalized = normalizeProvider(provider);
         AiSelection remembered = ModelLibraryStore.providerDefault(c, normalized);
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(normalized) && remembered != null) {
+            AiModelSpec model = OrbitModelCatalog.spec(normalized, remembered.model);
+            if (model == null || !model.selectable()) return withProvider(current, normalized);
+        }
         if (remembered == null) return withProvider(current, normalized);
         return resolve(remembered);
     }
@@ -115,7 +122,7 @@ public final class AiSelections {
             // Leaving Auto for a named model: the model's own provider, at the model's default.
             for (String provider : new String[]{Prefs.PROVIDER_CHATGPT, Prefs.PROVIDER_ANTHROPIC,
                     Prefs.PROVIDER_XAI, Prefs.PROVIDER_LOCAL, Prefs.PROVIDER_RELAY,
-                    Prefs.PROVIDER_OPENROUTER}) {
+                    Prefs.PROVIDER_OPENROUTER, Prefs.PROVIDER_OPENAI_COMPATIBLE}) {
                 if (OrbitModelCatalog.spec(provider, model) != null) {
                     return resolve(AiSelection.of(provider, model, null));
                 }

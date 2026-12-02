@@ -305,6 +305,8 @@ public final class Prefs {
     public static final String PROVIDER_OPENROUTER = "openrouter";
     public static final String PROVIDER_ANTHROPIC = "anthropic";
     public static final String PROVIDER_XAI = "xai";
+    public static final String PROVIDER_OPENAI_COMPATIBLE = "openai_compatible";
+    static final String OPENAI_COMPATIBLE_BASE_URL = "openai_compatible_base_url";
 
     public static final String CHAT_TEXT_SMALL = "small";
     public static final String CHAT_TEXT_DEFAULT = "default";
@@ -415,9 +417,28 @@ public final class Prefs {
     public static String normalizeProvider(String provider) {
         if (PROVIDER_CHATGPT.equals(provider) || PROVIDER_RELAY.equals(provider) ||
                 PROVIDER_LOCAL.equals(provider) || PROVIDER_OPENROUTER.equals(provider)
-                || PROVIDER_ANTHROPIC.equals(provider) || PROVIDER_XAI.equals(provider)) return provider;
+                || PROVIDER_ANTHROPIC.equals(provider) || PROVIDER_XAI.equals(provider)
+                || PROVIDER_OPENAI_COMPATIBLE.equals(provider)) return provider;
         return PROVIDER_CHATGPT;
     }
+    static String openAiCompatibleBaseUrl(Context c) {
+        return normalizeOpenAiCompatibleBaseUrl(get(c).getString(OPENAI_COMPATIBLE_BASE_URL, ""));
+    }
+
+    static String normalizeOpenAiCompatibleBaseUrl(String rawUrl) {
+        String url = rawUrl == null ? "" : rawUrl.trim();
+        if (!url.startsWith("https://")) return "";
+        try {
+            java.net.URI parsed = new java.net.URI(url);
+            if (parsed.getHost() == null || parsed.getRawUserInfo() != null
+                    || parsed.getRawQuery() != null || parsed.getRawFragment() != null
+                    || parsed.getPort() > 65535) return "";
+            return url.replaceFirst("/+$", "");
+        } catch (java.net.URISyntaxException invalid) {
+            return "";
+        }
+    }
+
     public static String backendUrl(Context c) { return get(c).getString(BACKEND_URL, "").trim(); }
     public static String token(Context c) { return SecureStore.loadRelayToken(c); }
     public static boolean relayConfigured(Context c) {

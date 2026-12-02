@@ -143,6 +143,7 @@ public final class OrbitModelCatalog {
 
     private static volatile List<AiModelSpec> dynamicAnthropic = Collections.emptyList();
     private static volatile List<AiModelSpec> dynamicXai = Collections.emptyList();
+    private static volatile List<AiModelSpec> dynamicOpenAiCompatible = Collections.emptyList();
     private static volatile List<AiModelSpec> dynamicOpenRouter = Collections.emptyList();
 
     /** One OpenRouter catalog entry. Tools and web search stay off: Orbit sends neither there. */
@@ -185,6 +186,7 @@ public final class OrbitModelCatalog {
         if (Prefs.PROVIDER_XAI.equals(providerId)) return dynamicXai.isEmpty() ? XAI : dynamicXai;
         if (Prefs.PROVIDER_OPENROUTER.equals(providerId)) return dynamicOpenRouter.isEmpty()
                 ? OPENROUTER : dynamicOpenRouter;
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(providerId)) return dynamicOpenAiCompatible;
         return Collections.emptyList();
     }
 
@@ -195,6 +197,11 @@ public final class OrbitModelCatalog {
         if (Prefs.PROVIDER_ANTHROPIC.equals(providerId)) dynamicAnthropic = copy;
         if (Prefs.PROVIDER_XAI.equals(providerId)) dynamicXai = copy;
         if (Prefs.PROVIDER_OPENROUTER.equals(providerId)) dynamicOpenRouter = copy;
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(providerId)) dynamicOpenAiCompatible = copy;
+    }
+
+    static void clearOpenAiCompatibleCatalog() {
+        dynamicOpenAiCompatible = Collections.emptyList();
     }
 
     /**
@@ -207,18 +214,21 @@ public final class OrbitModelCatalog {
         if (Prefs.PROVIDER_ANTHROPIC.equals(providerId)) return !dynamicAnthropic.isEmpty();
         if (Prefs.PROVIDER_XAI.equals(providerId)) return !dynamicXai.isEmpty();
         if (Prefs.PROVIDER_OPENROUTER.equals(providerId)) return !dynamicOpenRouter.isEmpty();
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(providerId)) return !dynamicOpenAiCompatible.isEmpty();
         return false;
     }
 
     public static boolean isDynamicProvider(String providerId) {
         return Prefs.PROVIDER_ANTHROPIC.equals(providerId) || Prefs.PROVIDER_XAI.equals(providerId)
-                || Prefs.PROVIDER_OPENROUTER.equals(providerId);
+                || Prefs.PROVIDER_OPENROUTER.equals(providerId)
+                || Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(providerId);
     }
 
     static void clearDynamicForTest() {
         dynamicAnthropic = Collections.emptyList();
         dynamicXai = Collections.emptyList();
         dynamicOpenRouter = Collections.emptyList();
+        clearOpenAiCompatibleCatalog();
     }
 
     /** The first model a provider offers, or null when it offers none. */
@@ -278,7 +288,8 @@ public final class OrbitModelCatalog {
     public static String displayName(String modelId) {
         if (modelId == null) return "";
         for (String provider : new String[]{Prefs.PROVIDER_CHATGPT, Prefs.PROVIDER_ANTHROPIC,
-                Prefs.PROVIDER_XAI, Prefs.PROVIDER_RELAY, Prefs.PROVIDER_LOCAL, Prefs.PROVIDER_OPENROUTER}) {
+                Prefs.PROVIDER_XAI, Prefs.PROVIDER_RELAY, Prefs.PROVIDER_LOCAL,
+                Prefs.PROVIDER_OPENROUTER, Prefs.PROVIDER_OPENAI_COMPATIBLE}) {
             AiModelSpec spec = spec(provider, modelId);
             if (spec != null) return spec.displayName;
         }

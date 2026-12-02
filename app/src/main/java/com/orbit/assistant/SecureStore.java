@@ -1,6 +1,7 @@
 package com.orbit.assistant;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -37,7 +38,44 @@ public final class SecureStore {
     private static final String XAI_ENC = "xai_key_enc";
     private static final String XAI_IV = "xai_key_iv";
 
+    private static final String OPENAI_COMPATIBLE_ALIAS = "orbit_openai_compatible_key_v1";
+    private static final String OPENAI_COMPATIBLE_ENC = "openai_compatible_key_enc";
+    private static final String OPENAI_COMPATIBLE_IV = "openai_compatible_key_iv";
+
     private SecureStore() {}
+
+    static final class OpenAiCompatibleConnection {
+        final String baseUrl;
+        final String key;
+
+        OpenAiCompatibleConnection(String baseUrl, String key) {
+            this.baseUrl = baseUrl;
+            this.key = key;
+        }
+    }
+
+    static synchronized OpenAiCompatibleConnection openAiCompatibleConnection(Context c) {
+        String url = Prefs.openAiCompatibleBaseUrl(c);
+        if (url.isEmpty()) return null;
+        String key = loadApiKey(c, OPENAI_COMPATIBLE_ALIAS, OPENAI_COMPATIBLE_ENC, OPENAI_COMPATIBLE_IV);
+        return key.isEmpty() ? null : new OpenAiCompatibleConnection(url, key);
+    }
+
+    static synchronized boolean saveOpenAiCompatibleConnection(Context c, String baseUrl, String key) {
+        String url = Prefs.normalizeOpenAiCompatibleBaseUrl(baseUrl);
+        if (url.isEmpty() || key == null || key.trim().isEmpty()) return false;
+        try {
+            // Commit the URL and encrypted key together so a replacement cannot mix connections.
+            return encrypt(Prefs.get(c).edit().putString(Prefs.OPENAI_COMPATIBLE_BASE_URL, url),
+                    OPENAI_COMPATIBLE_ALIAS, OPENAI_COMPATIBLE_ENC, OPENAI_COMPATIBLE_IV, key.trim());
+        } catch (Exception failure) {
+            return false;
+        }
+    }
+
+    static synchronized void clearOpenAiCompatibleKey(Context c) {
+        Prefs.get(c).edit().remove(OPENAI_COMPATIBLE_ENC).remove(OPENAI_COMPATIBLE_IV).commit();
+    }
 
     public static void saveRelayToken(Context c, String value) {
         try {
@@ -269,12 +307,16 @@ public final class SecureStore {
 
     private static boolean encrypt(Context c, String alias, String encKey, String ivKey,
                                    String value) throws Exception {
+        return encrypt(Prefs.get(c).edit(), alias, encKey, ivKey, value);
+    }
+
+    private static boolean encrypt(SharedPreferences.Editor editor, String alias,
+                                   String encKey, String ivKey, String value) throws Exception {
         SecretKey key = getOrCreateKey(alias);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key);
         byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-        return Prefs.get(c).edit()
-                .putString(encKey, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+        return editor.putString(encKey, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(ivKey, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .commit();
     }

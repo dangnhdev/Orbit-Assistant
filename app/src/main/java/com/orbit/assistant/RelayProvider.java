@@ -140,7 +140,7 @@ final class RelayProvider implements AiProvider {
                         m.put("role", history.get(i).role);
                         m.put("content", RenderedResultContext.neutralizeMarkers(
                                         safe(history.get(i).content, 6000))
-                                + ChatGptClient.quoteBlock(history.get(i))
+                                + ResponsesProtocol.quoteBlock(history.get(i))
                                 + RenderedResultContext.block(history.get(i), i == end - 1));
                         h.put(m);
                     }

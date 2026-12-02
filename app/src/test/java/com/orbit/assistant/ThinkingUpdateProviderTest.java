@@ -46,9 +46,10 @@ public final class ThinkingUpdateProviderTest {
 
     // ---- capability declarations -----------------------------------------------------------------
 
-    @Test public void onlyChatGptDeclaresThatItCarriesReasoningSummaries() {
+    @Test public void responsesProvidersDeclareReasoningSummaries() {
         for (AiProvider provider : AiProviders.all()) {
-            boolean expected = Prefs.PROVIDER_CHATGPT.equals(provider.id());
+            boolean expected = Prefs.PROVIDER_CHATGPT.equals(provider.id())
+                    || Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(provider.id());
             assertEquals(provider.displayName() + " declares the wrong summary capability",
                     expected, provider.capabilities().reasoningSummaries);
         }

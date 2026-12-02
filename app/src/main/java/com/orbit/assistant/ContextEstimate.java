@@ -266,9 +266,19 @@ final class ContextEstimate {
                     attachment.contextText.length());
         }
         try {
-            ChatGptClient.requestBody(c, prompt, attachmentText, images, history, resolved,
-                    explicit, notificationContext, memory, "", false, false, resolved.model,
-                    kept, ledger);
+            if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(resolved.provider)) {
+                AiRequest request = AiRequest.builder().prompt(prompt).screenText(attachmentText)
+                        .images(images).history(history).selection(resolved)
+                        .explicitAttachment(explicit).notificationContext(notificationContext)
+                        .memoryContext(memory).keptContext(kept).build();
+                OpenAiCompatibleClient.requestBody(c, request, false,
+                        OpenAiCompatibleProvider.HOSTED_SEARCH
+                                && ResponsesProtocol.shouldOfferHostedWebSearch(prompt), false, ledger);
+            } else {
+                ChatGptClient.requestBody(c, prompt, attachmentText, images, history, resolved,
+                        explicit, notificationContext, memory, "", false, false, resolved.model,
+                        kept, ledger);
+            }
         } catch (Exception failed) {
             return new ContextEstimate(0, limit, Collections.emptyMap(), 0, false, modelName, auto);
         }

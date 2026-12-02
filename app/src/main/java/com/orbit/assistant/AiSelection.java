@@ -50,6 +50,7 @@ public final class AiSelection {
     /** "GPT-6.1 Sol", or the raw id only when Orbit has no name for it. */
     public String modelName() {
         if (isAuto()) return AUTO_LABEL;
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(provider)) return model;
         String name = OrbitModelCatalog.displayName(model);
         return name.isEmpty() ? model : name;
     }
@@ -79,6 +80,7 @@ public final class AiSelection {
      * OpenRouter Auto already names OpenRouter, so it carries no suffix.
      */
     public String routeSuffix() {
+        if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(provider)) return " · " + providerName();
         if (!Prefs.PROVIDER_OPENROUTER.equals(provider)
                 || OrbitModelCatalog.OPENROUTER_AUTO.equals(model)) return "";
         return " · OpenRouter";

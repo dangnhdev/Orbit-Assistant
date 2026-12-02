@@ -44,6 +44,8 @@ public final class ProviderCatalogRepository {
     static final String OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key";
     private static final String OPENROUTER_FILE = "openrouter_catalog_v1.json";
     private static final int MAX_MODELS = 80;
+    private static final int MAX_OPENAI_COMPATIBLE_MODELS = 800;
+    private static final String OPENAI_COMPATIBLE_CACHE_URL = "openai_compatible_cache_url";
     /** Comfortably above OpenRouter's current chat catalog; anything beyond is dropped, not paged. */
     static final int MAX_OPENROUTER_MODELS = 800;
     private static final long STALE_MS = 24L * 60L * 60L * 1000L;
@@ -51,6 +53,7 @@ public final class ProviderCatalogRepository {
     private static final Set<String> REFRESHING = new HashSet<>();
     /** The OpenRouter cache file's stamp when it was last parsed, so repeat loads cost nothing. */
     private static long openRouterLoadedStamp = -1L;
+    private static String loadedOpenAiCompatibleCatalog = "";
 
     public interface Callback { void onFinished(boolean changed, String error); }
 
@@ -61,6 +64,89 @@ public final class ProviderCatalogRepository {
         install(c, Prefs.PROVIDER_ANTHROPIC, readCache(c, Prefs.PROVIDER_ANTHROPIC));
         install(c, Prefs.PROVIDER_XAI, readCache(c, Prefs.PROVIDER_XAI));
         loadOpenRouterCache(c);
+        loadOpenAiCompatibleCache(c);
+    }
+
+    static void loadOpenAiCompatibleCache(Context c) {
+        if (c == null) return;
+        synchronized (SecureStore.class) {
+            String url = Prefs.openAiCompatibleBaseUrl(c);
+            SharedPreferences cache = prefs(c);
+            String provider = Prefs.PROVIDER_OPENAI_COMPATIBLE;
+            String encoded = !url.isEmpty() && url.equals(cache.getString(OPENAI_COMPATIBLE_CACHE_URL, ""))
+                    ? cache.getString(provider, "") : "";
+            if (encoded.isEmpty()) {
+                OrbitModelCatalog.clearOpenAiCompatibleCatalog();
+            } else if (!encoded.equals(loadedOpenAiCompatibleCatalog)
+                    || !OrbitModelCatalog.hasDynamic(provider)) {
+                install(c, provider, readCache(c, provider));
+            }
+            loadedOpenAiCompatibleCatalog = encoded;
+        }
+    }
+
+    static List<AiModelSpec> parseOpenAiCompatible(String raw) throws Exception {
+        JSONArray data = new JSONObject(raw).optJSONArray("data");
+        List<AiModelSpec> models = new ArrayList<>();
+        if (data == null) return models;
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < data.length() && models.size() < MAX_OPENAI_COMPATIBLE_MODELS; i++) {
+            JSONObject item = data.optJSONObject(i);
+            Object value = item == null ? null : item.opt("id");
+            if (!(value instanceof String)) continue;
+            String id = ((String) value).trim();
+            if (id.isEmpty() || id.indexOf('|') >= 0 || !ids.add(id)) continue;
+            // Responses exposes these effort controls even when /models lists only ids.
+            // Default to None to let the endpoint decide. Context and vision stay unlisted.
+            models.add(new AiModelSpec(id, id, OpenAiCompatibleProvider.NAME,
+                    Prefs.PROVIDER_OPENAI_COMPATIBLE, "", AiStrength.NONE, true, 0,
+                    false, false, true, false, OpenAiCompatibleProvider.HOSTED_SEARCH,
+                    true, "dynamic_provider", "active",
+                    AiStrength.NONE, AiStrength.LOW, AiStrength.MEDIUM, AiStrength.HIGH));
+        }
+        models.sort(Comparator.comparing(model -> model.id));
+        return models;
+    }
+
+    private static boolean refreshOpenAiCompatible(Context c) throws Exception {
+        SecureStore.OpenAiCompatibleConnection connection = SecureStore.openAiCompatibleConnection(c);
+        if (connection == null) throw new CatalogException(OpenAiCompatibleProvider.SETUP_ERROR);
+        HttpURLConnection http = OpenAiCompatibleClient.open(connection,
+                OpenAiCompatibleClient.MODELS_PATH, "application/json");
+        List<AiModelSpec> models;
+        try {
+            int code = http.getResponseCode();
+            if (code == 401 || code == 403) throw new CatalogException(OpenAiCompatibleClient.KEY_REJECTED);
+            if (code < 200 || code >= 300) {
+                throw new CatalogException("The OpenAI-compatible endpoint could not list models (HTTP " + code + ").");
+            }
+            models = parseOpenAiCompatible(read(http.getInputStream()));
+        } finally {
+            http.disconnect();
+        }
+        synchronized (SecureStore.class) {
+            SecureStore.OpenAiCompatibleConnection current = SecureStore.openAiCompatibleConnection(c);
+            if (current == null || !current.baseUrl.equals(connection.baseUrl)
+                    || !current.key.equals(connection.key)) return false;
+            return saveOpenAiCompatibleCatalog(c, connection.baseUrl, models);
+        }
+    }
+
+    static boolean saveOpenAiCompatibleCatalog(Context c, String url, List<AiModelSpec> models)
+            throws Exception {
+        if (models.isEmpty()) throw new CatalogException("The OpenAI-compatible endpoint returned no models.");
+        String provider = Prefs.PROVIDER_OPENAI_COMPATIBLE;
+        SharedPreferences cache = prefs(c);
+        boolean sameEndpoint = url.equals(cache.getString(OPENAI_COMPATIBLE_CACHE_URL, ""));
+        List<AiModelSpec> merged = new ArrayList<>(models);
+        if (sameEndpoint) retainMissing(merged, readCache(c, provider), MAX_OPENAI_COMPATIBLE_MODELS);
+        String encoded = encode(merged).toString();
+        boolean changed = !sameEndpoint || !encoded.equals(cache.getString(provider, ""));
+        cache.edit().putString(OPENAI_COMPATIBLE_CACHE_URL, url).putString(provider, encoded)
+                .putLong(provider + "_at", System.currentTimeMillis()).apply();
+        OrbitModelCatalog.installDynamic(provider, merged);
+        loadedOpenAiCompatibleCatalog = encoded;
+        return changed;
     }
 
     // ---- OpenRouter ------------------------------------------------------------------------------
@@ -332,6 +418,10 @@ public final class ProviderCatalogRepository {
                     String key = SecureStore.loadXaiKey(app);
                     if (key.isEmpty()) throw new CatalogException("Add an xAI API key first.");
                     models = parseXai(get(XAI_URL, "Authorization", "Bearer " + key, false));
+                } else if (Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(provider)) {
+                    changed = refreshOpenAiCompatible(app);
+                    if (callback != null) callback.onFinished(changed, "");
+                    return;
                 } else if (Prefs.PROVIDER_OPENROUTER.equals(provider)) {
                     String key = SecureStore.loadOpenRouterKey(app);
                     if (key.isEmpty()) throw new CatalogException("Connect OpenRouter first.");
@@ -370,13 +460,17 @@ public final class ProviderCatalogRepository {
 
     /** Refreshes configured account catalogs in the background at most once per day. */
     public static void refreshIfStale(Context c, String provider, Callback callback) {
-        boolean configured = Prefs.PROVIDER_ANTHROPIC.equals(provider)
+        boolean compatible = Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(provider);
+        boolean configured = compatible ? SecureStore.openAiCompatibleConnection(c) != null
+                : Prefs.PROVIDER_ANTHROPIC.equals(provider)
                 ? SecureStore.hasAnthropicKey(c)
                 : Prefs.PROVIDER_XAI.equals(provider) ? SecureStore.hasXaiKey(c)
                 : Prefs.PROVIDER_OPENROUTER.equals(provider) && SecureStore.hasOpenRouterKey(c);
         if (!configured) return;
         long refreshedAt = Prefs.PROVIDER_OPENROUTER.equals(provider)
                 ? openRouterSavedAt(c) : prefs(c).getLong(provider + "_at", 0L);
+        if (compatible && !Prefs.openAiCompatibleBaseUrl(c)
+                .equals(prefs(c).getString(OPENAI_COMPATIBLE_CACHE_URL, ""))) refreshedAt = 0L;
         if (System.currentTimeMillis() - refreshedAt < STALE_MS) return;
         synchronized (REFRESHING) {
             if (!REFRESHING.add(provider)) return;
@@ -491,7 +585,9 @@ public final class ProviderCatalogRepository {
         List<AiModelSpec> out = new ArrayList<>();
         try {
             JSONArray data = new JSONArray(prefs(c).getString(provider, "[]"));
-            for (int i = 0; i < data.length() && out.size() < MAX_MODELS; i++) {
+            int limit = Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(provider)
+                    ? MAX_OPENAI_COMPATIBLE_MODELS : MAX_MODELS;
+            for (int i = 0; i < data.length() && out.size() < limit; i++) {
                 JSONObject item = data.optJSONObject(i);
                 if (item == null) continue;
                 String id = item.optString("id", "").trim();

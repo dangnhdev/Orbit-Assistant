@@ -512,23 +512,30 @@ public final class AssistantClient {
         // selected, or the one Auto chose when the request was queued, is the model this turn goes
         // to. An Auto selection that reaches this point unrouted is refused rather than guessed at,
         // so nothing can ever be sent to a provider nobody chose.
+        // A worker may be the first caller after a process restart.
+        ProviderCatalogRepository.loadCached(context);
         final AiSelection resolved = AiSelections.resolve(selection);
         if (resolved.isAuto()) {
             cb.onError(routing != null && !routing.error.isEmpty() ? routing.error
                     : "Auto did not choose a model for this request." + SmartRouter.HINT);
             return;
         }
-        // A background worker can start in a fresh process: the last-known-good provider catalogs
-        // are read first, so a model only the live catalog lists is not mistaken for a missing one.
-        ProviderCatalogRepository.loadCached(context);
+        boolean compatible = Prefs.PROVIDER_OPENAI_COMPATIBLE.equals(resolved.provider);
+        if (compatible && AiProviders.byId(resolved.provider).status(context) != AiProvider.Status.READY) {
+            cb.onError(OpenAiCompatibleProvider.SETUP_ERROR);
+            return;
+        }
         AiModelSpec selectedModel = OrbitModelCatalog.spec(resolved.provider, resolved.model);
         if (selectedModel == null || !selectedModel.selectable()) {
-            cb.onError(OrbitModelCatalog.unavailableMessage(resolved.model));
+            cb.onError(compatible ? "This model is missing from the OpenAI-compatible catalog."
+                    : OrbitModelCatalog.unavailableMessage(resolved.model));
             return;
         }
         // Extracted document text is still valid context even when a model has no native file or
         // image input. Only refuse a genuinely image-only turn before any provider dispatch.
-        if (!Prefs.PROVIDER_LOCAL.equals(resolved.provider) && !selectedModel.vision
+        // The Responses endpoint accepts images. Its model list leaves vision support unknown,
+        // so let that endpoint decide whether the selected model accepts the image.
+        if (!compatible && !Prefs.PROVIDER_LOCAL.equals(resolved.provider) && !selectedModel.vision
                 && images != null && !images.isEmpty()
                 && (screenText == null || screenText.trim().isEmpty())) {
             cb.onError(selectedModel.displayName

@@ -144,3 +144,18 @@ server's body. OpenRouter models do not run Orbit's device actions.
 Beta 5 adds Auto on top of this library without changing it: see `docs/SMART_ROUTING.md`. Auto
 routes only to a small curated subset of these models, never to a model merely because an account
 catalog reports it, and its choices never enter Recents.
+
+## OpenAI-compatible
+
+Trong **Settings > AI & account > AI Providers**, mở **OpenAI-compatible** rồi nhập **Base URL**
+HTTPS và **API key**. Thêm tiền tố API của máy chủ vào Base URL nếu có, ví dụ
+`https://proxy.example.com/v1`. Orbit đọc model từ `GET {base}/models` và gửi hội thoại qua
+`POST {base}/responses` với Bearer token. API key được mã hóa bằng Android Keystore và nằm ngoài
+bản sao lưu.
+
+Provider hỗ trợ streaming, hành động trên điện thoại, lập Routine, nhiều ảnh trong một tin nhắn
+và hosted web search. Model được chọn quyết định khả năng xử lý ảnh. Model Library giữ tên model
+chính xác từ endpoint và để trống thông tin về context window và vision. Chọn **None** để dùng
+mức reasoning mặc định của endpoint hoặc chọn **Low**, **Medium** hoặc **High** khi model hỗ trợ.
+Orbit giữ danh sách model lần tải thành công gần nhất của Base URL hiện tại. Chọn provider và
+model này trực tiếp trong Model Library.

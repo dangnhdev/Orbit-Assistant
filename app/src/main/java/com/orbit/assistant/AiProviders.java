@@ -21,11 +21,12 @@ public final class AiProviders {
     private static final XaiProvider XAI = new XaiProvider();
     private static final OrbitLocalProvider LOCAL = new OrbitLocalProvider();
     private static final OpenRouterProvider OPENROUTER = new OpenRouterProvider();
+    private static final OpenAiCompatibleProvider OPENAI_COMPATIBLE = new OpenAiCompatibleProvider();
     private static final RelayProvider RELAY = new RelayProvider();
 
     /** Presentation order for management UI: recommended first, advanced fallback last. */
     private static final List<AiProvider> ALL = Collections.unmodifiableList(
-            Arrays.asList(CHATGPT, ANTHROPIC, XAI, LOCAL, OPENROUTER, RELAY));
+            Arrays.asList(CHATGPT, ANTHROPIC, XAI, LOCAL, OPENROUTER, OPENAI_COMPATIBLE, RELAY));
 
     private AiProviders() {}
 
